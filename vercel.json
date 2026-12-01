@@ -3,15 +3,11 @@
   "buildCommand": "npm run build -w server && npm run build -w client",
   "outputDirectory": "client/dist",
   "functions": {
-    "api/index.ts": {
+    "api/[...path].ts": {
       "includeFiles": "server/dist/**"
     }
   },
   "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/index.ts"
-    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
