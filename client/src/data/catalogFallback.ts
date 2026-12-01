@@ -1,0 +1,276 @@
+export interface FallbackCategory {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  topicsEn: string[];
+  topicsAr: string[];
+}
+
+export interface FallbackCourse {
+  id: string;
+  slug: string;
+  titleEn: string;
+  titleAr: string;
+  subtitleEn: string;
+  subtitleAr: string;
+  level: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | 'KIDS';
+  price: number;
+  discountPrice?: number;
+  isFree: boolean;
+  isFeatured?: boolean;
+  durationHours: number;
+  enrolledCount: number;
+  rating: number;
+  reviewCount: number;
+  badge?: 'BEST_SELLER' | 'POPULAR' | 'TRENDING';
+  coverTheme: 'fullstack' | 'python' | 'kids' | 'mobile' | 'cyber' | 'cloud' | 'ml' | 'design';
+  category: FallbackCategory;
+  instructor: { profile: { displayName: string } };
+  _count: { enrollments: number };
+}
+
+export const fallbackCategories: FallbackCategory[] = [
+  {
+    id: 'web',
+    slug: 'web-development',
+    nameEn: 'Web Development',
+    nameAr: 'تطوير الويب',
+    descriptionEn: 'Design and build responsive websites, interactive frontends, and dependable backend services.',
+    descriptionAr: 'صمّم وابنِ مواقع متجاوبة وواجهات تفاعلية وخدمات خلفية موثوقة.',
+    topicsEn: ['HTML & CSS', 'JavaScript', 'React', 'APIs & databases'],
+    topicsAr: ['HTML وCSS', 'JavaScript', 'React', 'واجهات APIs وقواعد البيانات'],
+  },
+  {
+    id: 'ai',
+    slug: 'data-ai',
+    nameEn: 'Data Science & AI',
+    nameAr: 'علوم البيانات والذكاء الاصطناعي',
+    descriptionEn: 'Use Python, statistics, and machine learning to turn raw data into useful products.',
+    descriptionAr: 'استخدم بايثون والإحصاء والتعلم الآلي لتحويل البيانات إلى منتجات مفيدة.',
+    topicsEn: ['Python', 'Data analytics', 'Machine learning', 'AI engineering'],
+    topicsAr: ['بايثون', 'تحليل البيانات', 'التعلم الآلي', 'هندسة الذكاء الاصطناعي'],
+  },
+  {
+    id: 'kids',
+    slug: 'kids-coding',
+    nameEn: 'Coding for Kids & Teens',
+    nameAr: 'البرمجة للأطفال والناشئين',
+    descriptionEn: 'A playful first step into computational thinking, creative coding, and building games.',
+    descriptionAr: 'خطوة ممتعة نحو التفكير الحاسوبي والبرمجة الإبداعية وبناء الألعاب.',
+    topicsEn: ['Code foundations', 'Creative logic', 'Game design', 'Python basics'],
+    topicsAr: ['أساسيات البرمجة', 'المنطق الإبداعي', 'تصميم الألعاب', 'أساسيات بايثون'],
+  },
+  {
+    id: 'mobile',
+    slug: 'mobile-development',
+    nameEn: 'Mobile Development',
+    nameAr: 'تطوير تطبيقات الجوال',
+    descriptionEn: 'Create polished iOS and Android experiences with reusable components and real-world APIs.',
+    descriptionAr: 'أنشئ تجارب مميزة على iOS وAndroid بمكونات قابلة لإعادة الاستخدام وواجهات واقعية.',
+    topicsEn: ['React Native', 'App navigation', 'Mobile UI', 'Publishing'],
+    topicsAr: ['React Native', 'التنقل بين الشاشات', 'واجهات الجوال', 'النشر'],
+  },
+  {
+    id: 'cyber',
+    slug: 'cybersecurity',
+    nameEn: 'Cybersecurity',
+    nameAr: 'الأمن السيبراني',
+    descriptionEn: 'Learn defensive security practices, threat analysis, and responsible security testing.',
+    descriptionAr: 'تعلم ممارسات الحماية وتحليل التهديدات واختبار الأمن بمسؤولية.',
+    topicsEn: ['Security foundations', 'Threat modeling', 'Secure coding', 'Incident response'],
+    topicsAr: ['أساسيات الأمن', 'نمذجة التهديدات', 'البرمجة الآمنة', 'الاستجابة للحوادث'],
+  },
+  {
+    id: 'cloud',
+    slug: 'cloud-devops',
+    nameEn: 'Cloud & DevOps',
+    nameAr: 'الحوسبة السحابية وDevOps',
+    descriptionEn: 'Package, deploy, and operate reliable software using containers and delivery automation.',
+    descriptionAr: 'جهّز البرمجيات وانشرها وشغّلها باعتمادية باستخدام الحاويات وأتمتة التسليم.',
+    topicsEn: ['Docker', 'Kubernetes', 'CI/CD', 'Cloud operations'],
+    topicsAr: ['Docker', 'Kubernetes', 'CI/CD', 'العمليات السحابية'],
+  },
+  {
+    id: 'design',
+    slug: 'ui-ux-design',
+    nameEn: 'UI/UX Design',
+    nameAr: 'تصميم واجهات وتجربة المستخدم',
+    descriptionEn: 'Turn user needs into clear journeys, accessible interfaces, and consistent design systems.',
+    descriptionAr: 'حوّل احتياجات المستخدم إلى رحلات واضحة وواجهات سهلة ونظم تصميم متناسقة.',
+    topicsEn: ['User research', 'Wireframing', 'Prototyping', 'Design systems'],
+    topicsAr: ['بحث المستخدم', 'المخططات الأولية', 'النماذج التفاعلية', 'نظم التصميم'],
+  },
+];
+
+export const fallbackCourses: FallbackCourse[] = [
+  {
+    id: 'fullstack',
+    slug: 'full-stack-typescript-mastery',
+    titleEn: 'Full-Stack TypeScript & PostgreSQL Mastery',
+    titleAr: 'احتراف تطوير الويب المتكامل باستخدام TypeScript و PostgreSQL',
+    subtitleEn: 'Build scalable SaaS applications from database to deployment.',
+    subtitleAr: 'ابنِ تطبيقات SaaS قابلة للتوسع من قاعدة البيانات إلى الإطلاق.',
+    level: 'INTERMEDIATE',
+    price: 79,
+    discountPrice: 49,
+    isFree: false,
+    isFeatured: true,
+    durationHours: 40,
+    enrolledCount: 1240,
+    rating: 4.8,
+    reviewCount: 120,
+    badge: 'BEST_SELLER',
+    coverTheme: 'fullstack',
+    category: fallbackCategories[0],
+    instructor: { profile: { displayName: 'Omar Khaled' } },
+    _count: { enrollments: 1240 },
+  },
+  {
+    id: 'python',
+    slug: 'python-foundations-for-everyone',
+    titleEn: 'Python Foundations for Everyone',
+    titleAr: 'أساسيات بايثون للجميع',
+    subtitleEn: 'Start your coding journey with interactive Python exercises.',
+    subtitleAr: 'ابدأ رحلتك البرمجية مع تمارين بايثون التفاعلية.',
+    level: 'BEGINNER',
+    price: 0,
+    isFree: true,
+    isFeatured: true,
+    durationHours: 18,
+    enrolledCount: 1520,
+    rating: 4.9,
+    reviewCount: 145,
+    badge: 'POPULAR',
+    coverTheme: 'python',
+    category: fallbackCategories[1],
+    instructor: { profile: { displayName: 'Nadia Mansour' } },
+    _count: { enrollments: 1520 },
+  },
+  {
+    id: 'ml',
+    slug: 'machine-learning-engineering',
+    titleEn: 'Applied Machine Learning Engineering',
+    titleAr: 'هندسة التعلم الآلي التطبيقي',
+    subtitleEn: 'Build, evaluate, and deploy prediction systems.',
+    subtitleAr: 'ابنِ نماذج تنبؤ وقم بتقييمها ونشرها.',
+    level: 'INTERMEDIATE',
+    price: 84,
+    discountPrice: 63,
+    isFree: false,
+    isFeatured: true,
+    durationHours: 45,
+    enrolledCount: 850,
+    rating: 4.9,
+    reviewCount: 88,
+    badge: 'TRENDING',
+    coverTheme: 'ml',
+    category: fallbackCategories[1],
+    instructor: { profile: { displayName: 'Dr. Tarek Hassan' } },
+    _count: { enrollments: 850 },
+  },
+  {
+    id: 'cloud',
+    slug: 'docker-kubernetes-delivery',
+    titleEn: 'Docker, Kubernetes & Cloud Delivery',
+    titleAr: 'Docker وKubernetes والتسليم السحابي',
+    subtitleEn: 'Containerize services and automate reliable deployments.',
+    subtitleAr: 'حوّل الخدمات إلى حاويات وأتمت عمليات النشر الموثوقة.',
+    level: 'ADVANCED',
+    price: 99,
+    discountPrice: 79,
+    isFree: false,
+    durationHours: 32,
+    enrolledCount: 760,
+    rating: 4.7,
+    reviewCount: 76,
+    coverTheme: 'cloud',
+    category: fallbackCategories[5],
+    instructor: { profile: { displayName: 'Karim Adel' } },
+    _count: { enrollments: 760 },
+  },
+  {
+    id: 'kids',
+    slug: 'creative-logic-for-young-coders',
+    titleEn: 'Creative Logic & Game Building for Young Coders',
+    titleAr: 'المنطق الإبداعي وبناء الألعاب للمبرمجين الصغار',
+    subtitleEn: 'Fun visual algorithms and mini-game building for ages 8–14.',
+    subtitleAr: 'خوارزميات بصرية ممتعة وبناء ألعاب للأعمار من 8 إلى 14 سنة.',
+    level: 'KIDS',
+    price: 29,
+    isFree: false,
+    isFeatured: true,
+    durationHours: 15,
+    enrolledCount: 980,
+    rating: 4.8,
+    reviewCount: 94,
+    badge: 'POPULAR',
+    coverTheme: 'kids',
+    category: fallbackCategories[2],
+    instructor: { profile: { displayName: 'Salma Youssef' } },
+    _count: { enrollments: 980 },
+  },
+  {
+    id: 'cyber',
+    slug: 'ethical-hacking-defense',
+    titleEn: 'Ethical Hacking & Defensive Security',
+    titleAr: 'الاختبار الأخلاقي والدفاع السيبراني',
+    subtitleEn: 'Find vulnerabilities and secure real-world applications.',
+    subtitleAr: 'اكتشف الثغرات وأمّن التطبيقات الواقعية.',
+    level: 'ADVANCED',
+    price: 89,
+    discountPrice: 67,
+    isFree: false,
+    durationHours: 36,
+    enrolledCount: 620,
+    rating: 4.9,
+    reviewCount: 68,
+    coverTheme: 'cyber',
+    category: fallbackCategories[4],
+    instructor: { profile: { displayName: 'Youssef Nabil' } },
+    _count: { enrollments: 620 },
+  },
+  {
+    id: 'design',
+    slug: 'ui-ux-product-design',
+    titleEn: 'UI/UX Design for Digital Products',
+    titleAr: 'تصميم تجربة وواجهات المنتجات الرقمية',
+    subtitleEn: 'Research users, prototype flows, and build design systems.',
+    subtitleAr: 'ابحث عن احتياجات المستخدمين وصمم تدفقات ونظم تصميم.',
+    level: 'BEGINNER',
+    price: 59,
+    discountPrice: 39,
+    isFree: false,
+    durationHours: 24,
+    enrolledCount: 910,
+    rating: 4.7,
+    reviewCount: 82,
+    coverTheme: 'design',
+    category: fallbackCategories[6],
+    instructor: { profile: { displayName: 'Laila Samir' } },
+    _count: { enrollments: 910 },
+  },
+  {
+    id: 'mobile',
+    slug: 'react-native-mobile-apps',
+    titleEn: 'React Native Mobile App Development',
+    titleAr: 'تطوير تطبيقات الجوال باستخدام React Native',
+    subtitleEn: 'Ship cross-platform apps with navigation and secure APIs.',
+    subtitleAr: 'أطلق تطبيقات متعددة المنصات مع التنقل والواجهات الآمنة.',
+    level: 'INTERMEDIATE',
+    price: 69,
+    discountPrice: 55,
+    isFree: false,
+    isFeatured: true,
+    durationHours: 35,
+    enrolledCount: 1100,
+    rating: 4.8,
+    reviewCount: 110,
+    coverTheme: 'mobile',
+    category: fallbackCategories[3],
+    instructor: { profile: { displayName: 'Omar Khaled' } },
+    _count: { enrollments: 1100 },
+  },
+];
