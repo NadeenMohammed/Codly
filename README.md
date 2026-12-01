@@ -40,6 +40,14 @@ A complete, production-oriented bilingual (English / Arabic with full RTL) Learn
 - Frontend: `http://localhost:5173`
 - Backend API: `http://localhost:4000/api/v1`
 
+## Deployment (Vercel + Render)
+
+The frontend is deployed on Vercel and the Express/Socket.IO backend on Render.
+
+1. Create a Render Blueprint from this repository using `render.yaml`. Set the prompted `DATABASE_URL` to a reachable MySQL database, `REDIS_URL` to a reachable Redis instance, and `CLIENT_URL` to the deployed Vercel origin (without a trailing slash). Render generates the JWT secrets.
+2. Set `VITE_API_URL` in the Vercel project to the public Render backend URL (without a trailing slash), then redeploy the frontend. This configures both API requests and Socket.IO to connect directly to Render.
+3. Apply database migrations against the production database with `npm run prisma:migrate:deploy -w server` before using the application.
+
 New student and instructor registrations remain pending until an administrator approves them. Administrators can review applications, manage account status, and create approved instructor or student accounts from the admin dashboard.
 
 ## Development Seed Accounts
