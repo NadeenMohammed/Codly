@@ -176,7 +176,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const rawToken = sessionStorage.getItem('codly_access_token');
     const token = rawToken && rawToken !== 'codly-demo-access-token' ? rawToken : undefined;
 
-    const socket = io(import.meta.env.VITE_API_URL || 'http://localhost:4000', {
+    const socket = io(import.meta.env.VITE_API_URL || window.location.origin, {
+      path: '/socket.io',
+      transports: ['websocket'],
       ...(token ? { auth: { token } } : {}),
     });
 

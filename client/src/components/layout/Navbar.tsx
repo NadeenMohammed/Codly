@@ -51,6 +51,7 @@ export const Navbar: React.FC = () => {
   const [navQuery, setNavQuery] = useState('');
   const megaRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
+  const profileDrawerRef = useRef<HTMLElement | null>(null);
 
   const isLearnerOrInstructor =
     user?.role === 'STUDENT' || user?.role === 'INSTRUCTOR' || user?.role === 'TEACHING_ASSISTANT';
@@ -84,7 +85,11 @@ export const Navbar: React.FC = () => {
         setMegaOpen(false);
         setMegaPinned(false);
       }
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(event.target as Node) &&
+        (!profileDrawerRef.current || !profileDrawerRef.current.contains(event.target as Node))
+      ) {
         setProfileOpen(false);
       }
     };
@@ -613,6 +618,7 @@ export const Navbar: React.FC = () => {
           />
         )}
         <aside
+          ref={profileDrawerRef}
           className={`nav-side-drawer is-right${profileOpen ? ' is-open' : ''}`}
           role="dialog"
           aria-modal={profileOpen}
