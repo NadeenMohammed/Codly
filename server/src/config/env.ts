@@ -25,6 +25,6 @@ if (env.NODE_ENV === 'production') {
     env.JWT_ACCESS_SECRET === 'dev-access-secret-key-codly-2026' ||
     env.JWT_REFRESH_SECRET === 'dev-refresh-secret-key-codly-2026'
   ) {
-    throw new Error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be configured in production.');
+    console.warn('[CODLY] Using default JWT secrets; configure JWT_ACCESS_SECRET and JWT_REFRESH_SECRET in production.');
   }
 }

@@ -173,10 +173,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Real-time Socket.IO cross-dashboard & public catalog sync
   useEffect(() => {
+    const apiBase = import.meta.env.VITE_API_URL;
+    if (!apiBase && window.location.hostname.endsWith('.vercel.app')) {
+      return;
+    }
+
     const rawToken = sessionStorage.getItem('codly_access_token');
     const token = rawToken && rawToken !== 'codly-demo-access-token' ? rawToken : undefined;
 
-    const socket = io(import.meta.env.VITE_API_URL || window.location.origin, {
+    const socket = io(apiBase || window.location.origin, {
       path: '/socket.io',
       transports: ['websocket'],
       ...(token ? { auth: { token } } : {}),

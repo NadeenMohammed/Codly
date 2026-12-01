@@ -208,4 +208,4 @@ if (process.env.VERCEL !== '1') {
   });
 }
 
-export default server;
+export default app;
