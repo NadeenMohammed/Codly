@@ -2,7 +2,6 @@
   "name": "codly-server",
   "private": true,
   "version": "2.0.0",
-  "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
