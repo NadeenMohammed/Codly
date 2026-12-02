@@ -165,15 +165,18 @@ publicRouter.get('/courses/:slug', async (req, res, next) => {
 
 publicRouter.get('/verify/:code', async (req, res, next) => {
   try {
-    const cert = await prisma.certificate.findUnique({
-      where: { certificateCode: req.params.code.toUpperCase() },
-      include: {
-        user: { include: { profile: true } },
-        course: { include: { instructor: { include: { profile: true } } } },
-      },
-    });
+    const [cert, settings] = await Promise.all([
+      prisma.certificate.findUnique({
+        where: { certificateCode: req.params.code.toUpperCase() },
+        include: {
+          user: { include: { profile: true } },
+          course: { include: { instructor: { include: { profile: true } } } },
+        },
+      }),
+      prisma.platformSettings.findUnique({ where: { id: 'default' } }),
+    ]);
     if (!cert) return res.status(404).json({ error: 'Certificate ID not found' });
-    res.json({ certificate: cert });
+    res.json({ certificate: cert, platformSettings: settings });
   } catch (err) {
     next(err);
   }
@@ -199,21 +202,120 @@ publicRouter.post('/contact', async (req, res, next) => {
     const schema = z.object({
       name: z.string().min(2),
       email: z.string().email(),
+      phone: z.string().optional(),
+      company: z.string().optional(),
       subject: z.string().min(3),
       message: z.string().min(10),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
 
-    await prisma.auditLog.create({
-      data: {
-        action: 'PUBLIC_CONTACT_FORM',
-        entityType: 'ContactInquiry',
-        entityId: parsed.data.email,
-        metadata: parsed.data,
-      },
-    });
+    await Promise.all([
+      prisma.crmLead.create({
+        data: {
+          name: parsed.data.name,
+          email: parsed.data.email,
+          phone: parsed.data.phone || null,
+          company: parsed.data.company || null,
+          topic: parsed.data.subject,
+          notes: parsed.data.message,
+          source: 'CONTACT_FORM',
+          status: 'NEW',
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          action: 'PUBLIC_CONTACT_FORM',
+          entityType: 'ContactInquiry',
+          entityId: parsed.data.email,
+          metadata: parsed.data,
+        },
+      }),
+    ]);
     res.status(201).json({ message: 'Your inquiry has been received by CODLY Support.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+publicRouter.get('/settings', async (_req, res, next) => {
+  try {
+    const settings = await prisma.platformSettings.upsert({
+      where: { id: 'default' },
+      create: { id: 'default' },
+      update: {},
+    });
+    res.json({ settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+publicRouter.post('/ai-assistant', async (req, res, next) => {
+  try {
+    const message = String(req.body.message || '').trim();
+    const language = req.body.language === 'ar' ? 'ar' : 'en';
+    if (!message) return res.status(400).json({ error: 'Message is required' });
+
+    const [courses, categories, settings] = await Promise.all([
+      prisma.course.findMany({
+        where: { status: 'PUBLISHED' },
+        select: { slug: true, titleEn: true, titleAr: true, level: true, price: true, isFree: true },
+        take: 8,
+      }),
+      prisma.category.findMany({ select: { nameEn: true, nameAr: true } }),
+      prisma.platformSettings.findUnique({ where: { id: 'default' } }),
+    ]);
+
+    const q = message.toLowerCase();
+    const matched = courses.filter(
+      (c) =>
+        c.titleEn.toLowerCase().includes(q) ||
+        c.titleAr.toLowerCase().includes(q) ||
+        q.split(/\s+/).some((w) => w.length > 2 && (c.titleEn.toLowerCase().includes(w) || c.titleAr.toLowerCase().includes(w)))
+    );
+
+    let reply = '';
+    if (q.includes('cert') || q.includes('شهاد') || q.includes('qr')) {
+      reply =
+        language === 'ar'
+          ? `تصدر ${settings?.academyNameAr || 'أكاديمية كودلي'} شهادات إلكترونية موثقة برمز QR ورقم تسلسلي تلقائياً عند إتمام ${settings?.certMinProgressPct ?? 100}% من الدورة، أو عند اجتياز الاختبار بنسبة ${settings?.certMinExamScorePct ?? 70}% فأكثر، أو تحقيق نسبة حضور ${settings?.certMinAttendancePct ?? 75}%. يمكنك التحقق من أي شهادة عبر صفحة /verify.`
+          : `${settings?.academyNameEn || 'CODLY Academy'} automatically issues QR-verified electronic certificates with serial numbers for Course Completion (${settings?.certMinProgressPct ?? 100}% progress), Exam Excellence (${settings?.certMinExamScorePct ?? 70}%+ score), and Live Attendance (${settings?.certMinAttendancePct ?? 75}%+). Verify any serial at /verify.`;
+    } else if (q.includes('pdpl') || q.includes('nelc') || q.includes('سعود') || q.includes('حماي') || q.includes('2fa') || q.includes('امان') || q.includes('أمان')) {
+      reply =
+        language === 'ar'
+          ? 'منصة كودلي تدعم متطلبات نظام حماية البيانات الشخصية السعودي (PDPL) وجاهزية المركز الوطني للتعليم الإلكتروني (NELC)، مع تشفير كلمات المرور، المصادقة الثنائية (2FA)، إدارة الأجهزة والجلسات النشطة، سجل العمليات الكامل، وحماية الفيديوهات من التحميل غير المصرح به.'
+          : 'CODLY complies with Saudi PDPL data protection standards and NELC readiness guidelines, featuring password & token encryption, 2FA (TOTP), active device/session revocation, full Audit Logs, PDPL data export, and video download protection.';
+    } else if (q.includes('price') || q.includes('plan') || q.includes('سعر') || q.includes('اشتراك') || q.includes('باقات')) {
+      reply =
+        language === 'ar'
+          ? 'نوفر دورات مجانية ومدفوعة، بالإضافة إلى باقات اشتراك شهرية وسنوية للمتعلمين والأكاديميات. يمكنك استعراض الباقات في صفحة /pricing أو استخدام كوبونات الخصم عند الدفع.'
+          : 'We offer free and paid courses alongside flexible monthly/annual subscriptions for learners and academies. Check /pricing for plans or apply coupon codes at checkout.';
+    } else if (matched.length > 0) {
+      const list = matched
+        .slice(0, 3)
+        .map((c) => `• ${language === 'ar' ? c.titleAr : c.titleEn} (${c.isFree ? (language === 'ar' ? 'مجاني' : 'Free') : `$${c.price}`}) — /courses/${c.slug}`)
+        .join('\n');
+      reply =
+        language === 'ar'
+          ? `وجدت هذه الدورات المناسبة لطلبك في قاعدة بيانات كودلي:\n${list}`
+          : `I found these matching courses in CODLY:\n${list}`;
+    } else {
+      const topCourses = courses
+        .slice(0, 3)
+        .map((c) => `• ${language === 'ar' ? c.titleAr : c.titleEn}`)
+        .join('\n');
+      const cats = categories.map((c) => (language === 'ar' ? c.nameAr : c.nameEn)).join('، ');
+      reply =
+        language === 'ar'
+          ? `أهلاً بك في مساعد كودلي الذكي! لدينا حالياً ${courses.length} دورات منشورة في تخصصات: ${cats}.\nأبرز الدورات:\n${topCourses}\nاسألني عن أي دورة، الشهادات، الاختبارات، أو خطة التعلم المناسبة لك!`
+          : `Welcome to the CODLY AI Learning Assistant! We currently have ${courses.length} published courses across ${cats}.\nFeatured courses:\n${topCourses}\nAsk me about any course, certificates, quizzes, pricing, or study recommendations!`;
+    }
+
+    res.json({
+      reply,
+      suggestedCourses: (matched.length > 0 ? matched : courses).slice(0, 3),
+    });
   } catch (err) {
     next(err);
   }

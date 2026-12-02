@@ -116,9 +116,9 @@ export const Footer: React.FC = () => {
             © {new Date().getFullYear()} CODLY Educational Platform. {t('All rights reserved.', 'جميع الحقوق محفوظة.')}
           </span>
           <div className="home-v2-footer-legal">
-            <Link to="/contact">{t('Terms of Service', 'شروط الاستخدام')}</Link>
-            <Link to="/contact">{t('Privacy Policy', 'سياسة الخصوصية')}</Link>
-            <Link to="/contact">{t('Refund Policy', 'سياسة الاسترجاع')}</Link>
+            <Link to="/legal">{t('Terms of Service', 'شروط الاستخدام')}</Link>
+            <Link to="/legal">{t('Privacy Policy (Saudi PDPL)', 'سياسة الخصوصية (PDPL)')}</Link>
+            <Link to="/legal">{t('NELC Compliance', 'معايير المركز الوطني NELC')}</Link>
           </div>
         </div>
       </div>

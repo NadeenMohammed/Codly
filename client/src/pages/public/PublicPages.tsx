@@ -20,6 +20,7 @@ import { api } from '../../lib/api';
 import { usePlatform } from '../../context/PlatformContext';
 import { fallbackCategories, fallbackCourses } from '../../data/catalogFallback';
 import { CourseCard, getCourseMetadata } from '../../components/courses/CourseCard';
+import { QrCodeSvg } from '../../components/common/QrCodeSvg';
 
 const fallbackCourseContent: Record<string, {
   descriptionEn: string;
@@ -1273,22 +1274,51 @@ export const CertificateVerifyPage: React.FC = () => {
             {t('No certificate matches that ID.', 'لم يتم العثور على شهادة مطابقة لهذا الرقم.')}
           </div>
         )}
-        {data?.certificate && (
-          <div style={{ padding: '1.25rem', borderRadius: '12px', border: '2px solid #25D9C3', background: 'var(--surface-alt)' }}>
-            <span className="badge badge-mint">
-              <CheckCircle2 size={14} /> {t('VERIFIED AUTHENTIC CREDENTIAL', 'شهادة معتمدة وموثقة')}
-            </span>
-            <h3 style={{ margin: '0.75rem 0 0.25rem' }}>
-              {lang === 'ar' ? data.certificate.course.titleAr : data.certificate.course.titleEn}
-            </h3>
-            <p style={{ margin: '0.25rem 0', fontWeight: 700 }}>
-              {t('Awarded to:', 'ممنوحة إلى:')} {data.certificate.user?.profile?.displayName}
-            </p>
-            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--muted)' }}>
-              ID: {data.certificate.certificateCode} • {new Date(data.certificate.issuedAt).toLocaleDateString()}
-            </p>
-          </div>
-        )}
+        {data?.certificate && (() => {
+          const cert = data.certificate;
+          const ps = data.platformSettings || {};
+          const academyName = lang === 'ar' ? (ps.academyNameAr || 'أكاديمية كودلي') : (ps.academyNameEn || 'CODLY Academy');
+          const typeLabel =
+            cert.type === 'ATTENDANCE'
+              ? t('Certificate of Attendance', 'شهادة حضور')
+              : cert.type === 'EXAM_PASS'
+                ? t('Certificate of Exam Excellence', 'شهادة اجتياز الاختبار')
+                : t('Certificate of Completion', 'شهادة إتمام الدورة');
+          return (
+            <div style={{ padding: '1.75rem', borderRadius: '16px', border: '2px solid #25D9C3', background: 'var(--surface-alt)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
+                <div>
+                  {ps.academyLogoUrl && (
+                    <img src={ps.academyLogoUrl} alt={academyName} style={{ height: '38px', objectFit: 'contain', marginBottom: '0.5rem' }} />
+                  )}
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--muted)', marginBottom: '0.35rem' }}>{academyName}</div>
+                  <span className="badge badge-mint">
+                    <CheckCircle2 size={14} /> {t('VERIFIED AUTHENTIC CREDENTIAL', 'شهادة معتمدة وموثقة')} · {typeLabel}
+                  </span>
+                </div>
+                <div style={{ background: '#fff', padding: '6px', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                  <QrCodeSvg value={`${window.location.origin}/verify/${cert.certificateCode}`} size={86} />
+                </div>
+              </div>
+              <h3 style={{ margin: '1rem 0 0.35rem', fontSize: '1.35rem' }}>
+                {lang === 'ar' ? cert.course.titleAr : cert.course.titleEn}
+              </h3>
+              <p style={{ margin: '0.25rem 0', fontWeight: 700, fontSize: '1.05rem' }}>
+                {t('Awarded to:', 'ممنوحة إلى:')} {cert.user?.profile?.displayName}
+              </p>
+              <p style={{ margin: '0.25rem 0 1rem', fontSize: '0.86rem', color: 'var(--muted)' }}>
+                {t('Serial:', 'الرقم التسلسلي:')} <strong>{cert.certificateCode}</strong> • {new Date(cert.issuedAt).toLocaleDateString()}
+                {cert.scorePct ? ` • ${t('Score:', 'النتيجة:')} ${Math.round(cert.scorePct)}%` : ''}
+              </p>
+              <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '1rem' }}>
+                {lang === 'ar' ? (ps.certFooterTextAr || 'شهادة إلكترونية موثقة — منصة كودلي التعليمية') : (ps.certFooterTextEn || 'Verified Electronic Certificate — CODLY Professional LMS')}
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+                {t('Print / Save PDF Certificate', 'طباعة / تحميل الشهادة PDF')}
+              </button>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

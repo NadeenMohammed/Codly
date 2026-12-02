@@ -204,8 +204,60 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
   const liveSessions: Record<string, any>[] = data?.liveSessions ?? [];
   const pendingSubmissions: Record<string, any>[] = data?.pendingSubmissions ?? [];
   const gradedSubmissions: Record<string, any>[] = data?.gradedSubmissions ?? [];
+  const quizzesList: Record<string, any>[] = data?.quizzes ?? [];
+  const assignmentsList: Record<string, any>[] = data?.assignments ?? [];
+  const studentEnrollments: Record<string, any>[] = data?.studentEnrollments ?? [];
   const trendingCourses: Record<string, any>[] =
     homeData?.featuredCourses?.length > 0 ? homeData.featuredCourses.slice(0, 4) : fallbackCourses.slice(0, 4);
+
+  // Assessments, Materials, Attendance & Announcements state
+  const [assignmentForm, setAssignmentForm] = useState({
+    courseId: '',
+    titleEn: '',
+    titleAr: '',
+    instructions: '',
+    maxScore: '100',
+    dueDate: '',
+  });
+  const [quizForm, setQuizForm] = useState({
+    courseId: '',
+    titleEn: '',
+    titleAr: '',
+    passingScorePct: '70',
+    timeLimitMinutes: '20',
+    promptEn: '',
+    promptAr: '',
+    opt1: '',
+    opt2: '',
+    opt3: '',
+    correctIdx: 0,
+  });
+  const [resourceForm, setResourceForm] = useState({
+    lessonId: '',
+    title: '',
+    url: '',
+    type: 'PDF',
+  });
+  const [announceForm, setAnnounceForm] = useState({
+    courseId: '',
+    titleEn: '',
+    titleAr: '',
+    bodyEn: '',
+    bodyAr: '',
+  });
+  const [activeAttendanceSessionId, setActiveAttendanceSessionId] = useState<string | null>(null);
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'PRESENT' | 'ABSENT' | 'LATE'>>({});
+
+  useEffect(() => {
+    if (myCourses.length > 0) {
+      const firstId = myCourses[0].id;
+      if (!assignmentForm.courseId) setAssignmentForm((p) => ({ ...p, courseId: firstId }));
+      if (!quizForm.courseId) setQuizForm((p) => ({ ...p, courseId: firstId }));
+      if (!announceForm.courseId) setAnnounceForm((p) => ({ ...p, courseId: firstId }));
+      const firstLessonId = myCourses[0]?.sections?.[0]?.lessons?.[0]?.id || '';
+      if (!resourceForm.lessonId && firstLessonId) setResourceForm((p) => ({ ...p, lessonId: firstLessonId }));
+    }
+  }, [myCourses]);
 
   useEffect(() => {
     if (categories.length > 0 && !categories.some((c) => c.id === courseForm.categoryId)) {
@@ -624,7 +676,9 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                 labelEn: `Grading queue (${pendingSubmissions.length})`,
                 labelAr: `تقييم الواجبات (${pendingSubmissions.length})`,
               },
-              { id: 'live', labelEn: 'Live classes', labelAr: 'الحصص المباشرة' },
+              { id: 'assessments', labelEn: 'Quizzes & Materials', labelAr: 'الاختبارات والمواد' },
+              { id: 'live', labelEn: 'Live & Attendance', labelAr: 'الحصص والحضور' },
+              { id: 'students', labelEn: 'Students & Announcements', labelAr: 'الطلاب والإعلانات' },
               { id: 'settings', labelEn: 'Profile & Settings', labelAr: 'الملف الشخصي والإعدادات' },
             ] as const
           ).map((item) => (
@@ -1636,15 +1690,466 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                     <div>
                       <strong>{lang === 'ar' ? ses.titleAr : ses.titleEn}</strong>
                       <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
-                        {new Date(ses.startsAt).toLocaleString()} • {ses.provider}
+                        {new Date(ses.startsAt).toLocaleString()} • {ses.provider} • {ses._count?.attendances || 0}{' '}
+                        {t('attended', 'حضور')}
                       </div>
                     </div>
-                    <a href={ses.meetingUrl} target="_blank" rel="noreferrer" className="btn btn-outline lp-btn-sm">
-                      {t('Launch', 'انضمام')}
-                    </a>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline lp-btn-sm"
+                        onClick={async () => {
+                          if (activeAttendanceSessionId === ses.id) {
+                            setActiveAttendanceSessionId(null);
+                            return;
+                          }
+                          try {
+                            const res = await api.get(`/instructor/live-sessions/${ses.id}/attendance`);
+                            const map: Record<string, 'PRESENT' | 'ABSENT' | 'LATE'> = {};
+                            for (const r of res.data.roster || []) {
+                              map[r.userId] = r.status === 'ABSENT' || r.status === 'LATE' ? r.status : 'PRESENT';
+                            }
+                            setAttendanceMap(map);
+                            setActiveAttendanceSessionId(ses.id);
+                          } catch {
+                            showToast(t('Could not load attendance roster', 'تعذر تحميل كشف الحضور'));
+                          }
+                        }}
+                      >
+                        {t('Attendance Roster', 'كشف الحضور')}
+                      </button>
+                      <a href={ses.meetingUrl} target="_blank" rel="noreferrer" className="btn btn-outline lp-btn-sm">
+                        {t('Launch', 'انضمام')}
+                      </a>
+                    </div>
                   </div>
                 ))
               )}
+
+              {activeAttendanceSessionId && (
+                <div style={{ marginTop: '1rem', padding: '1rem', borderRadius: '12px', border: '1px solid var(--primary)', background: 'var(--surface-2)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <strong>{t('Mark Student Attendance', 'تسجيل حضور وغياب الطلاب')}</strong>
+                    <button
+                      type="button"
+                      className="btn btn-primary lp-btn-sm"
+                      onClick={async () => {
+                        const records = Object.entries(attendanceMap).map(([userId, status]) => ({ userId, status }));
+                        await api.post(`/instructor/live-sessions/${activeAttendanceSessionId}/attendance`, { records });
+                        queryClient.invalidateQueries({ queryKey: ['instructor-dashboard'] });
+                        showToast(t('Attendance saved & eligibility checked!', 'تم حفظ الحضور والتحقق من استحقاق الشهادة!'));
+                      }}
+                    >
+                      {t('Save Attendance', 'حفظ الحضور')}
+                    </button>
+                  </div>
+                  {Object.keys(attendanceMap).length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted)' }}>
+                      {t('No students enrolled in this course yet.', 'لا يوجد طلاب مسجلون في هذه الدورة بعد.')}
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {studentEnrollments
+                        .filter((e) => attendanceMap[e.userId])
+                        .map((enr) => (
+                          <div key={enr.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                            <span style={{ fontSize: '0.88rem' }}>{enr.user?.profile?.displayName || enr.user?.email}</span>
+                            <select
+                              className="select"
+                              style={{ width: 'auto', padding: '0.3rem 0.6rem', fontSize: '0.82rem' }}
+                              value={attendanceMap[enr.userId] || 'PRESENT'}
+                              onChange={(e) =>
+                                setAttendanceMap((prev) => ({
+                                  ...prev,
+                                  [enr.userId]: e.target.value as 'PRESENT' | 'ABSENT' | 'LATE',
+                                }))
+                              }
+                            >
+                              <option value="PRESENT">{t('Present', 'حاضر')}</option>
+                              <option value="LATE">{t('Late', 'متأخر')}</option>
+                              <option value="ABSENT">{t('Absent', 'غائب')}</option>
+                            </select>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB: QUIZZES, ASSIGNMENTS & MATERIALS */}
+        {section === 'assessments' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>{t('Create Assignment', 'إنشاء واجب جديد')}</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!assignmentForm.courseId || !assignmentForm.titleEn) return;
+                  try {
+                    await api.post(`/instructor/courses/${assignmentForm.courseId}/assignments`, {
+                      titleEn: assignmentForm.titleEn,
+                      titleAr: assignmentForm.titleAr || assignmentForm.titleEn,
+                      instructions: assignmentForm.instructions,
+                      maxScore: Number(assignmentForm.maxScore) || 100,
+                      dueDate: assignmentForm.dueDate || undefined,
+                    });
+                    setAssignmentForm((p) => ({ ...p, titleEn: '', titleAr: '', instructions: '' }));
+                    queryClient.invalidateQueries({ queryKey: ['instructor-dashboard'] });
+                    showToast(t('Assignment created & students notified!', 'تم إنشاء الواجب وإشعار الطلاب!'));
+                  } catch {
+                    showToast(t('Failed to create assignment', 'تعذر إنشاء الواجب'));
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+              >
+                <select
+                  className="select"
+                  value={assignmentForm.courseId}
+                  onChange={(e) => setAssignmentForm({ ...assignmentForm, courseId: e.target.value })}
+                >
+                  {myCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'ar' ? c.titleAr : c.titleEn}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input"
+                  required
+                  placeholder={t('Assignment Title (EN)', 'عنوان الواجب (إنجليزي)')}
+                  value={assignmentForm.titleEn}
+                  onChange={(e) => setAssignmentForm({ ...assignmentForm, titleEn: e.target.value })}
+                />
+                <input
+                  className="input"
+                  placeholder={t('Assignment Title (AR)', 'عنوان الواجب (عربي)')}
+                  value={assignmentForm.titleAr}
+                  onChange={(e) => setAssignmentForm({ ...assignmentForm, titleAr: e.target.value })}
+                />
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  required
+                  placeholder={t('Instructions & deliverables...', 'التعليمات والمطلوب تسليمه...')}
+                  value={assignmentForm.instructions}
+                  onChange={(e) => setAssignmentForm({ ...assignmentForm, instructions: e.target.value })}
+                />
+                <div className="grid-2">
+                  <input
+                    className="input"
+                    type="number"
+                    placeholder={t('Max Score', 'الدرجة القصوى')}
+                    value={assignmentForm.maxScore}
+                    onChange={(e) => setAssignmentForm({ ...assignmentForm, maxScore: e.target.value })}
+                  />
+                  <input
+                    className="input"
+                    type="date"
+                    value={assignmentForm.dueDate}
+                    onChange={(e) => setAssignmentForm({ ...assignmentForm, dueDate: e.target.value })}
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary">
+                  {t('Publish Assignment', 'نشر الواجب')}
+                </button>
+              </form>
+              <div style={{ marginTop: '1rem', fontSize: '0.84rem', color: 'var(--muted)' }}>
+                {t('Published assignments:', 'الواجبات المنشورة:')} <strong>{assignmentsList.length}</strong>
+              </div>
+            </div>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>{t('Create Quiz / Exam', 'إنشاء اختبار إلكتروني')}</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!quizForm.courseId || !quizForm.titleEn || !quizForm.promptEn) return;
+                  try {
+                    await api.post(`/instructor/courses/${quizForm.courseId}/quizzes`, {
+                      titleEn: quizForm.titleEn,
+                      titleAr: quizForm.titleAr || quizForm.titleEn,
+                      passingScorePct: Number(quizForm.passingScorePct) || 70,
+                      timeLimitMinutes: Number(quizForm.timeLimitMinutes) || 20,
+                      questions: [
+                        {
+                          promptEn: quizForm.promptEn,
+                          promptAr: quizForm.promptAr || quizForm.promptEn,
+                          type: 'MCQ',
+                          points: 10,
+                          options: [
+                            { textEn: quizForm.opt1, isCorrect: quizForm.correctIdx === 0 },
+                            { textEn: quizForm.opt2, isCorrect: quizForm.correctIdx === 1 },
+                            ...(quizForm.opt3 ? [{ textEn: quizForm.opt3, isCorrect: quizForm.correctIdx === 2 }] : []),
+                          ],
+                        },
+                      ],
+                    });
+                    setQuizForm((p) => ({ ...p, titleEn: '', titleAr: '', promptEn: '', promptAr: '', opt1: '', opt2: '', opt3: '' }));
+                    queryClient.invalidateQueries({ queryKey: ['instructor-dashboard'] });
+                    showToast(t('Quiz published & students notified!', 'تم نشر الاختبار وإشعار الطلاب!'));
+                  } catch {
+                    showToast(t('Failed to create quiz', 'تعذر إنشاء الاختبار'));
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+              >
+                <select
+                  className="select"
+                  value={quizForm.courseId}
+                  onChange={(e) => setQuizForm({ ...quizForm, courseId: e.target.value })}
+                >
+                  {myCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'ar' ? c.titleAr : c.titleEn}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input"
+                  required
+                  placeholder={t('Quiz Title (EN)', 'عنوان الاختبار (إنجليزي)')}
+                  value={quizForm.titleEn}
+                  onChange={(e) => setQuizForm({ ...quizForm, titleEn: e.target.value })}
+                />
+                <div className="grid-2">
+                  <input
+                    className="input"
+                    type="number"
+                    placeholder={t('Pass %', 'نسبة النجاح %')}
+                    value={quizForm.passingScorePct}
+                    onChange={(e) => setQuizForm({ ...quizForm, passingScorePct: e.target.value })}
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    placeholder={t('Minutes', 'المدة بالدقائق')}
+                    value={quizForm.timeLimitMinutes}
+                    onChange={(e) => setQuizForm({ ...quizForm, timeLimitMinutes: e.target.value })}
+                  />
+                </div>
+                <input
+                  className="input"
+                  required
+                  placeholder={t('Question Prompt', 'نص السؤال')}
+                  value={quizForm.promptEn}
+                  onChange={(e) => setQuizForm({ ...quizForm, promptEn: e.target.value })}
+                />
+                <input
+                  className="input"
+                  required
+                  placeholder={t('Option 1', 'الخيار الأول')}
+                  value={quizForm.opt1}
+                  onChange={(e) => setQuizForm({ ...quizForm, opt1: e.target.value })}
+                />
+                <input
+                  className="input"
+                  required
+                  placeholder={t('Option 2', 'الخيار الثاني')}
+                  value={quizForm.opt2}
+                  onChange={(e) => setQuizForm({ ...quizForm, opt2: e.target.value })}
+                />
+                <input
+                  className="input"
+                  placeholder={t('Option 3 (Optional)', 'الخيار الثالث (اختياري)')}
+                  value={quizForm.opt3}
+                  onChange={(e) => setQuizForm({ ...quizForm, opt3: e.target.value })}
+                />
+                <select
+                  className="select"
+                  value={quizForm.correctIdx}
+                  onChange={(e) => setQuizForm({ ...quizForm, correctIdx: Number(e.target.value) })}
+                >
+                  <option value={0}>{t('Correct: Option 1', 'الإجابة الصحيحة: الخيار الأول')}</option>
+                  <option value={1}>{t('Correct: Option 2', 'الإجابة الصحيحة: الخيار الثاني')}</option>
+                  <option value={2}>{t('Correct: Option 3', 'الإجابة الصحيحة: الخيار الثالث')}</option>
+                </select>
+                <button type="submit" className="btn btn-primary">
+                  {t('Publish Quiz', 'نشر الاختبار')}
+                </button>
+              </form>
+              <div style={{ marginTop: '1rem', fontSize: '0.84rem', color: 'var(--muted)' }}>
+                {t('Active quizzes:', 'الاختبارات النشطة:')} <strong>{quizzesList.length}</strong>
+              </div>
+            </div>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>{t('Upload Videos & PDF Files', 'رفع الفيديوهات والملفات')}</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!resourceForm.lessonId || !resourceForm.title || !resourceForm.url) return;
+                  try {
+                    await api.post(`/instructor/lessons/${resourceForm.lessonId}/resources`, {
+                      title: resourceForm.title,
+                      url: resourceForm.url,
+                      type: resourceForm.type,
+                    });
+                    setResourceForm((p) => ({ ...p, title: '', url: '' }));
+                    queryClient.invalidateQueries({ queryKey: ['instructor-dashboard'] });
+                    showToast(t('Material attached to lesson!', 'تم إرفاق الملف بالدرس بنجاح!'));
+                  } catch {
+                    showToast(t('Failed to attach material', 'تعذر إرفاق الملف'));
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+              >
+                <select
+                  className="select"
+                  value={resourceForm.lessonId}
+                  onChange={(e) => setResourceForm({ ...resourceForm, lessonId: e.target.value })}
+                >
+                  {myCourses.flatMap((c) =>
+                    (c.sections || []).flatMap((sec: any) =>
+                      (sec.lessons || []).map((les: any) => (
+                        <option key={les.id} value={les.id}>
+                          {(lang === 'ar' ? c.titleAr : c.titleEn)} — {(lang === 'ar' ? les.titleAr : les.titleEn)}
+                        </option>
+                      ))
+                    )
+                  )}
+                </select>
+                <select
+                  className="select"
+                  value={resourceForm.type}
+                  onChange={(e) => setResourceForm({ ...resourceForm, type: e.target.value })}
+                >
+                  <option value="PDF">{t('PDF Document / Slides', 'ملف PDF / عرض تقديمي')}</option>
+                  <option value="VIDEO">{t('Recorded Lecture Video', 'فيديو محاضرة مسجلة')}</option>
+                  <option value="CODE">{t('Starter Code / Zip', 'ملف كود برمجي')}</option>
+                  <option value="LINK">{t('Reference Link', 'رابط مرجعي')}</option>
+                </select>
+                <input
+                  className="input"
+                  required
+                  placeholder={t('File / Video Title', 'عنوان الملف أو الفيديو')}
+                  value={resourceForm.title}
+                  onChange={(e) => setResourceForm({ ...resourceForm, title: e.target.value })}
+                />
+                <input
+                  className="input"
+                  required
+                  type="url"
+                  placeholder="https://..."
+                  value={resourceForm.url}
+                  onChange={(e) => setResourceForm({ ...resourceForm, url: e.target.value })}
+                />
+                <button type="submit" className="btn btn-primary">
+                  {t('Attach Material', 'إرفاق المادة التعليمية')}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: STUDENTS & ANNOUNCEMENTS */}
+        {section === 'students' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.9fr', gap: '1.25rem' }}>
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>{t('Student Level & Performance Tracking', 'متابعة مستوى وتقدم الطلاب')}</h2>
+              {studentEnrollments.length === 0 ? (
+                <p style={{ color: 'var(--muted)' }}>
+                  {t('No student enrollments in your courses yet.', 'لا يوجد طلاب مسجلون في دوراتك بعد.')}
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('Student', 'الطالب')}</th>
+                        <th>{t('Course', 'الدورة')}</th>
+                        <th>{t('Progress', 'التقدم')}</th>
+                        <th>{t('Quizzes', 'الاختبارات')}</th>
+                        <th>{t('Attendance', 'الحضور')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {studentEnrollments.map((enr: any) => {
+                        const quizScores = enr.user?.quizAttempts || [];
+                        const avgQuiz =
+                          quizScores.length > 0
+                            ? `${Math.round(quizScores.reduce((s: number, a: any) => s + a.scorePct, 0) / quizScores.length)}%`
+                            : '—';
+                        const attCount = (enr.user?.attendances || []).filter((a: any) => a.status !== 'ABSENT').length;
+                        return (
+                          <tr key={enr.id}>
+                            <td>
+                              <strong>{enr.user?.profile?.displayName || enr.user?.email}</strong>
+                            </td>
+                            <td>{lang === 'ar' ? enr.course?.titleAr : enr.course?.titleEn}</td>
+                            <td>
+                              <span className="badge badge-cyan">{Math.round(enr.progressPct)}%</span>
+                            </td>
+                            <td>{avgQuiz}</td>
+                            <td>{attCount}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>{t('Send Student Announcement', 'إرسال إعلان أو رسالة للطلاب')}</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!announceForm.courseId || !announceForm.titleEn || !announceForm.bodyEn) return;
+                  try {
+                    const res = await api.post(`/instructor/courses/${announceForm.courseId}/announcements`, announceForm);
+                    setAnnounceForm((p) => ({ ...p, titleEn: '', titleAr: '', bodyEn: '', bodyAr: '' }));
+                    showToast(
+                      t(
+                        `Announcement sent to ${res.data.sentTo} students!`,
+                        `تم إرسال الإعلان إلى ${res.data.sentTo} طالب!`
+                      )
+                    );
+                  } catch {
+                    showToast(t('Could not send announcement', 'تعذر إرسال الإعلان'));
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+              >
+                <select
+                  className="select"
+                  value={announceForm.courseId}
+                  onChange={(e) => setAnnounceForm({ ...announceForm, courseId: e.target.value })}
+                >
+                  {myCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'ar' ? c.titleAr : c.titleEn}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input"
+                  required
+                  placeholder={t('Announcement Subject (EN)', 'عنوان الإعلان (إنجليزي)')}
+                  value={announceForm.titleEn}
+                  onChange={(e) => setAnnounceForm({ ...announceForm, titleEn: e.target.value })}
+                />
+                <input
+                  className="input"
+                  placeholder={t('Subject (AR)', 'عنوان الإعلان (عربي)')}
+                  value={announceForm.titleAr}
+                  onChange={(e) => setAnnounceForm({ ...announceForm, titleAr: e.target.value })}
+                />
+                <textarea
+                  className="textarea"
+                  rows={4}
+                  required
+                  placeholder={t('Write announcement for enrolled students...', 'اكتب رسالة أو تنبيه لجميع طلاب الدورة...')}
+                  value={announceForm.bodyEn}
+                  onChange={(e) => setAnnounceForm({ ...announceForm, bodyEn: e.target.value })}
+                />
+                <button type="submit" className="btn btn-primary">
+                  {t('Send to All Enrolled Students', 'إرسال لجميع الطلاب المسجلين')}
+                </button>
+              </form>
             </div>
           </div>
         )}

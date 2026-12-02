@@ -4,19 +4,27 @@ import axios from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  Award,
   BarChart3,
   BookOpen,
   Check,
+  Database,
   DollarSign,
+  Download,
   ExternalLink,
   Eye,
   FilePlus2,
   GraduationCap,
+  Headphones,
   LayoutDashboard,
+  Lock,
   Mail,
+  MessageSquare,
   Presentation,
   Search,
+  Settings,
   ShieldAlert,
+  ShieldCheck,
   Tag,
   TrendingUp,
   UserPlus,
@@ -307,8 +315,18 @@ export const AdminDashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const isDemoSession = sessionStorage.getItem('codly_access_token') === 'codly-demo-access-token';
 
-  const [tab, setTab] = useState<'overview' | 'courses' | 'users' | 'cms'>('overview');
+  const [tab, setTab] = useState<
+    'overview' | 'courses' | 'users' | 'cms' | 'certificates' | 'support' | 'roles' | 'whatsapp' | 'settings'
+  >('overview');
   const [chartMetric, setChartMetric] = useState<'revenue' | 'enrollments'>('revenue');
+
+  // Enterprise Admin states (Certificates, CRM, Tickets, Categories, WhatsApp, PlatformSettings)
+  const [certIssueForm, setCertIssueForm] = useState({ userId: '', courseId: '', type: 'COMPLETION' });
+  const [ticketReplyMap, setTicketReplyMap] = useState<Record<string, string>>({});
+  const [leadForm, setLeadForm] = useState({ name: '', email: '', phone: '', company: '', topic: '' });
+  const [catForm, setCatForm] = useState({ nameEn: '', nameAr: '', description: '' });
+  const [waForm, setWaForm] = useState({ target: 'ALL_STUDENTS', messageEn: '', messageAr: '' });
+  const [settingsDraft, setSettingsDraft] = useState<Record<string, any> | null>(null);
 
   // Local interactive demo state (used seamlessly when DB is offline / demo session)
   const [demoCourses, setDemoCourses] = useState<Record<string, any>[]>(INITIAL_DEMO_COURSES);
@@ -657,7 +675,12 @@ export const AdminDashboardPage: React.FC = () => {
     { id: 'overview', labelEn: 'Command Center', labelAr: 'لوحة القيادة', icon: <LayoutDashboard size={18} /> },
     { id: 'courses', labelEn: 'Course Moderation', labelAr: 'مراجعة الدورات', icon: <BookOpen size={18} />, badge: stats.pendingCourses },
     { id: 'users', labelEn: 'Instructors & Students', labelAr: 'المدربون والطلاب', icon: <Users size={18} />, badge: stats.pendingAccounts },
+    { id: 'certificates', labelEn: 'Certificates & Exams', labelAr: 'الشهادات والحضور', icon: <Award size={18} /> },
+    { id: 'support', labelEn: 'Support & CRM Leads', labelAr: 'الدعم والعملاء CRM', icon: <Headphones size={18} />, badge: stats.openTickets },
+    { id: 'whatsapp', labelEn: 'Categories & WhatsApp', labelAr: 'التصنيفات والواتساب', icon: <MessageSquare size={18} /> },
     { id: 'cms', labelEn: 'Coupons & Blog CMS', labelAr: 'الكوبونات والمدونة', icon: <Tag size={18} /> },
+    { id: 'roles', labelEn: 'Roles & Activity Logs', labelAr: 'الصلاحيات والسجلات', icon: <Lock size={18} /> },
+    { id: 'settings', labelEn: 'Settings, PDPL & Backup', labelAr: 'الإعدادات والنسخ الاحتياطي', icon: <Settings size={18} /> },
   ];
 
   return (
@@ -1293,6 +1316,510 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB: CERTIFICATES, ATTENDANCE & EXAMS */}
+      {tab === 'certificates' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div className="grid-2">
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>{t('Issue Official Certificate', 'إصدار شهادة إلكترونية')}</h3>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!certIssueForm.userId || !certIssueForm.courseId) return;
+                  await api.post('/admin/certificates/issue', certIssueForm);
+                  queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                  showToast(t('Certificate issued with QR serial!', 'تم إصدار الشهادة برمز QR ورقم تسلسلي!'));
+                }}
+                style={{ display: 'grid', gap: '0.75rem' }}
+              >
+                <select className="select" value={certIssueForm.userId} onChange={(e) => setCertIssueForm({ ...certIssueForm, userId: e.target.value })} required>
+                  <option value="">{t('Select Student...', 'اختر الطالب...')}</option>
+                  {studentsList.map((s) => (
+                    <option key={s.id} value={s.id}>{s.profile?.displayName || s.email}</option>
+                  ))}
+                </select>
+                <select className="select" value={certIssueForm.courseId} onChange={(e) => setCertIssueForm({ ...certIssueForm, courseId: e.target.value })} required>
+                  <option value="">{t('Select Course...', 'اختر الدورة...')}</option>
+                  {coursesList.map((c) => (
+                    <option key={c.id} value={c.id}>{lang === 'ar' ? c.titleAr : c.titleEn}</option>
+                  ))}
+                </select>
+                <select className="select" value={certIssueForm.type} onChange={(e) => setCertIssueForm({ ...certIssueForm, type: e.target.value })}>
+                  <option value="COMPLETION">{t('Course Completion Certificate', 'شهادة إتمام الدورة')}</option>
+                  <option value="ATTENDANCE">{t('Attendance Certificate', 'شهادة حضور')}</option>
+                  <option value="EXAM_PASS">{t('Exam Pass Certificate', 'شهادة اجتياز الاختبار')}</option>
+                </select>
+                <button type="submit" className="btn btn-primary">{t('Issue QR Certificate', 'إصدار الشهادة')}</button>
+              </form>
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>{t('Issued Certificates Registry', 'سجل الشهادات الصادرة')}</h3>
+              <div className="adm-cms-list">
+                {(overviewQuery.data?.certificates ?? []).length === 0 ? (
+                  <p style={{ color: 'var(--muted)' }}>{t('No certificates issued yet.', 'لا توجد شهادات صادرة بعد.')}</p>
+                ) : (
+                  (overviewQuery.data?.certificates ?? []).map((cert: any) => (
+                    <div key={cert.id} className="adm-cms-row">
+                      <div>
+                        <strong>{cert.certificateCode}</strong>
+                        <small>{cert.user?.profile?.displayName || cert.user?.email} · {lang === 'ar' ? cert.course?.titleAr : cert.course?.titleEn} ({cert.type})</small>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <Link to={`/verify/${cert.certificateCode}`} className="btn btn-outline adm-btn-xs">{t('Verify', 'تحقق')}</Link>
+                        <button
+                          type="button"
+                          className="btn btn-danger adm-btn-xs"
+                          onClick={async () => {
+                            await api.delete(`/admin/certificates/${cert.id}`);
+                            queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                            showToast(t('Certificate revoked', 'تم إلغاء الشهادة'));
+                          }}
+                        >
+                          {t('Revoke', 'إلغاء')}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>{t('Recent Attendance Logs', 'سجلات الحضور والغياب')}</h3>
+              {(overviewQuery.data?.attendances ?? []).length === 0 ? (
+                <p style={{ color: 'var(--muted)' }}>{t('No live session attendance records yet.', 'لا توجد سجلات حضور بعد.')}</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('Student', 'الطالب')}</th>
+                        <th>{t('Session', 'الجلسة')}</th>
+                        <th>{t('Status', 'الحالة')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(overviewQuery.data?.attendances ?? []).map((att: any) => (
+                        <tr key={att.id}>
+                          <td>{att.user?.profile?.displayName || att.user?.email}</td>
+                          <td>{lang === 'ar' ? att.session?.titleAr : att.session?.titleEn}</td>
+                          <td><span className="badge badge-cyan">{att.status}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>{t('Quiz & Exam Results Overview', 'نتائج الاختبارات والامتحانات')}</h3>
+              {(overviewQuery.data?.quizAttempts ?? []).length === 0 ? (
+                <p style={{ color: 'var(--muted)' }}>{t('No quiz attempts recorded yet.', 'لا توجد محاولات اختبارات بعد.')}</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('Student', 'الطالب')}</th>
+                        <th>{t('Quiz', 'الاختبار')}</th>
+                        <th>{t('Score', 'الدرجة')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(overviewQuery.data?.quizAttempts ?? []).map((qa: any) => (
+                        <tr key={qa.id}>
+                          <td>{qa.user?.profile?.displayName || qa.user?.email}</td>
+                          <td>{lang === 'ar' ? qa.quiz?.titleAr : qa.quiz?.titleEn}</td>
+                          <td><span className={`badge ${qa.passed ? 'badge-mint' : 'badge-amber'}`}>{Math.round(qa.scorePct)}%</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: SUPPORT TICKETS & CRM LEADS */}
+      {tab === 'support' && (
+        <div className="grid-2">
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{t('Support Tickets & Complaints', 'إدارة الشكاوى والدعم الفني')}</h3>
+            {(overviewQuery.data?.supportTickets ?? []).length === 0 ? (
+              <p style={{ color: 'var(--muted)' }}>{t('No support tickets open.', 'لا توجد تذاكر دعم حالياً.')}</p>
+            ) : (
+              (overviewQuery.data?.supportTickets ?? []).map((tk: any) => (
+                <div key={tk.id} style={{ padding: '0.85rem', borderRadius: '12px', border: '1px solid var(--border)', marginBottom: '0.75rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong>{tk.ticketCode} — {tk.subject}</strong>
+                    <span className="badge badge-purple">{tk.status}</span>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--muted)', margin: '0.25rem 0 0.5rem' }}>
+                    {tk.user?.profile?.displayName || tk.user?.email}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      className="input"
+                      placeholder={t('Write reply...', 'اكتب رد الدعم...')}
+                      value={ticketReplyMap[tk.id] || ''}
+                      onChange={(e) => setTicketReplyMap({ ...ticketReplyMap, [tk.id]: e.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary adm-btn-xs"
+                      onClick={async () => {
+                        await api.patch(`/admin/tickets/${tk.id}`, {
+                          status: 'RESOLVED',
+                          replyBody: ticketReplyMap[tk.id] || 'Resolved by CODLY Support.',
+                        });
+                        setTicketReplyMap({ ...ticketReplyMap, [tk.id]: '' });
+                        queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                        showToast(t('Ticket resolved & user notified!', 'تم حل التذكرة وإشعار المستخدم!'));
+                      }}
+                    >
+                      {t('Resolve', 'حل')}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{t('Academy CRM & Leads Pipeline', 'إدارة العملاء المحتملين (CRM)')}</h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.post('/admin/crm/leads', leadForm);
+                setLeadForm({ name: '', email: '', phone: '', company: '', topic: '' });
+                queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                showToast(t('Lead added to CRM!', 'تمت إضافة العميل إلى نظام CRM!'));
+              }}
+              style={{ display: 'grid', gap: '0.6rem', marginBottom: '1rem' }}
+            >
+              <div className="grid-2">
+                <input className="input" required placeholder={t('Lead Name', 'الاسم')} value={leadForm.name} onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })} />
+                <input className="input" required type="email" placeholder={t('Email', 'البريد الإلكتروني')} value={leadForm.email} onChange={(e) => setLeadForm({ ...leadForm, email: e.target.value })} />
+              </div>
+              <div className="grid-2">
+                <input className="input" placeholder={t('Phone / WhatsApp', 'رقم الجوال / واتساب')} value={leadForm.phone} onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })} />
+                <input className="input" required placeholder={t('Interest / Topic', 'الاهتمام / الدورة المطلوبة')} value={leadForm.topic} onChange={(e) => setLeadForm({ ...leadForm, topic: e.target.value })} />
+              </div>
+              <button type="submit" className="btn btn-primary">{t('Add CRM Lead', 'إضافة عميل محتمل')}</button>
+            </form>
+            <div className="adm-cms-list">
+              {(overviewQuery.data?.crmLeads ?? []).map((lead: any) => (
+                <div key={lead.id} className="adm-cms-row">
+                  <div>
+                    <strong>{lead.name} ({lead.email})</strong>
+                    <small>{lead.topic} · {lead.phone || lead.source}</small>
+                  </div>
+                  <select
+                    className="select"
+                    style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.78rem' }}
+                    value={lead.status}
+                    onChange={async (e) => {
+                      await api.patch(`/admin/crm/leads/${lead.id}`, { status: e.target.value });
+                      queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                      showToast(t('CRM status updated', 'تم تحديث حالة العميل'));
+                    }}
+                  >
+                    <option value="NEW">NEW</option>
+                    <option value="CONTACTED">CONTACTED</option>
+                    <option value="QUALIFIED">QUALIFIED</option>
+                    <option value="CONVERTED">CONVERTED</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: CATEGORIES & WHATSAPP */}
+      {tab === 'whatsapp' && (
+        <div className="grid-2">
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{t('Course Categories Management', 'إدارة التصنيفات التعليمية')}</h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.post('/admin/categories', catForm);
+                setCatForm({ nameEn: '', nameAr: '', description: '' });
+                queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                queryClient.invalidateQueries({ queryKey: ['public-home'] });
+                showToast(t('Category created!', 'تم إنشاء التصنيف بنجاح!'));
+              }}
+              style={{ display: 'grid', gap: '0.65rem', marginBottom: '1rem' }}
+            >
+              <input className="input" required placeholder={t('Category Name (EN)', 'اسم التصنيف (إنجليزي)')} value={catForm.nameEn} onChange={(e) => setCatForm({ ...catForm, nameEn: e.target.value })} />
+              <input className="input" placeholder={t('Category Name (AR)', 'اسم التصنيف (عربي)')} value={catForm.nameAr} onChange={(e) => setCatForm({ ...catForm, nameAr: e.target.value })} />
+              <button type="submit" className="btn btn-primary">{t('Add Category', 'إضافة تصنيف')}</button>
+            </form>
+            <div className="adm-cms-list">
+              {(overviewQuery.data?.categories ?? []).map((cat: any) => (
+                <div key={cat.id} className="adm-cms-row">
+                  <div>
+                    <strong>{lang === 'ar' ? cat.nameAr : cat.nameEn}</strong>
+                    <small>{cat._count?.courses || 0} {t('courses', 'دورات')}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline adm-btn-xs"
+                    onClick={async () => {
+                      try {
+                        await api.delete(`/admin/categories/${cat.id}`);
+                        queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                        showToast(t('Category removed', 'تم حذف التصنيف'));
+                      } catch {
+                        showToast(t('Cannot delete category with active courses', 'لا يمكن حذف تصنيف يحتوي على دورات'));
+                      }
+                    }}
+                  >
+                    {t('Delete', 'حذف')}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{t('WhatsApp & Portal Broadcasts', 'إشعارات الواتساب والتنبيهات')}</h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const res = await api.post('/admin/whatsapp/broadcast', waForm);
+                setWaForm({ target: 'ALL_STUDENTS', messageEn: '', messageAr: '' });
+                queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                showToast(
+                  t(
+                    `Broadcast dispatched to ${res.data.dispatched} users (${res.data.whatsappReachable} WhatsApp opt-ins)!`,
+                    `تم إرسال التنبيه إلى ${res.data.dispatched} مستخدم (${res.data.whatsappReachable} عبر واتساب)!`
+                  )
+                );
+              }}
+              style={{ display: 'grid', gap: '0.75rem' }}
+            >
+              <select className="select" value={waForm.target} onChange={(e) => setWaForm({ ...waForm, target: e.target.value })}>
+                <option value="ALL_STUDENTS">{t('All Students', 'جميع الطلاب')}</option>
+                <option value="ALL_INSTRUCTORS">{t('All Instructors', 'جميع المدربين')}</option>
+                <option value="ALL_USERS">{t('All Platform Users', 'جميع المستخدمين')}</option>
+              </select>
+              <textarea className="textarea" rows={3} required placeholder={t('Broadcast Message (EN)', 'نص رسالة التنبيه (إنجليزي)')} value={waForm.messageEn} onChange={(e) => setWaForm({ ...waForm, messageEn: e.target.value })} />
+              <textarea className="textarea" rows={2} placeholder={t('Broadcast Message (AR)', 'نص رسالة التنبيه (عربي)')} value={waForm.messageAr} onChange={(e) => setWaForm({ ...waForm, messageAr: e.target.value })} />
+              <button type="submit" className="btn btn-primary">{t('Send WhatsApp & Portal Alert', 'إرسال تنبيه واتساب والمنصة')}</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: ROLES, PERMISSIONS & ACTIVITY LOGS */}
+      {tab === 'roles' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{t('Granular RBAC Roles & Permissions Matrix', 'مصفوفة الصلاحيات والأدوار (RBAC)')}</h3>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('Role', 'الدور')}</th>
+                    <th>{t('Courses & Content', 'إدارة الدورات')}</th>
+                    <th>{t('Grading & Attendance', 'التصحيح والحضور')}</th>
+                    <th>{t('Certificates', 'الشهادات')}</th>
+                    <th>{t('Billing, CRM & Settings', 'المالية والإعدادات')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>SUPER_ADMIN / ADMIN</strong></td>
+                    <td>{t('Full Moderation & Categories', 'تحكم كامل')}</td>
+                    <td>{t('Full Oversight', 'مراقبة كاملة')}</td>
+                    <td>{t('Issue, Revoke & Rules', 'إصدار وإلغاء وضبط الشروط')}</td>
+                    <td>{t('Full Platform & PDPL Control', 'تحكم كامل بالمنصة والنسخ الاحتياطي')}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>INSTRUCTOR</strong></td>
+                    <td>{t('Create Courses, Videos & PDFs', 'إنشاء الدورات ورفع الملفات')}</td>
+                    <td>{t('Grade, Quizzes & Attendance', 'التصحيح والاختبارات والحضور')}</td>
+                    <td>{t('Auto-issued on Rules', 'إصدار تلقائي حسب الشروط')}</td>
+                    <td>{t('Course Revenue Analytics', 'تقارير أداء الدورات')}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>STUDENT</strong></td>
+                    <td>{t('Protected Video & PDF Access', 'مشاهدة محمية وتحميل الملفات')}</td>
+                    <td>{t('Submit Work & Take Exams', 'تسليم الواجبات والاختبارات')}</td>
+                    <td>{t('Download & QR Verify', 'تحميل والتحقق بالـ QR')}</td>
+                    <td>{t('2FA, Devices & PDPL Export', 'المصادقة الثنائية وتصدير البيانات')}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{t('Security & System Activity Logs', 'سجل العمليات الكامل (Activity Logs)')}</h3>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('Action', 'العملية')}</th>
+                    <th>{t('Actor', 'المنفذ')}</th>
+                    <th>{t('Entity', 'الكيان')}</th>
+                    <th>{t('Timestamp', 'الوقت')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(overviewQuery.data?.auditLogs ?? []).map((log: any) => (
+                    <tr key={log.id}>
+                      <td><span className="badge badge-cyan">{log.action}</span></td>
+                      <td>{log.actor?.email || 'System'}</td>
+                      <td>{log.entityType}</td>
+                      <td>{new Date(log.createdAt).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: PLATFORM SETTINGS, SAUDI PDPL/NELC & BACKUP */}
+      {tab === 'settings' && (() => {
+        const s = settingsDraft || overviewQuery.data?.platformSettings || {
+          academyNameEn: 'CODLY Academy',
+          academyNameAr: 'أكاديمية كودلي',
+          academyLogoUrl: '',
+          certMinProgressPct: 100,
+          certMinExamScorePct: 70,
+          certMinAttendancePct: 75,
+          certFooterTextEn: 'Verified Electronic Certificate — CODLY Professional LMS',
+          certFooterTextAr: 'شهادة إلكترونية موثقة — منصة كودلي التعليمية',
+          enableAiAssistant: true,
+          enableWhatsappAlerts: true,
+          enableVideoProtection: true,
+          pdplComplianceMode: true,
+          nelcIntegrationEnabled: true,
+          requireTwoFactorAdmin: false,
+          backupRetentionDays: 30,
+        };
+        return (
+          <div className="grid-2">
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>
+                <ShieldCheck size={18} style={{ verticalAlign: 'middle' }} />{' '}
+                {t('Academy Branding, Certificates & Compliance', 'إعدادات الأكاديمية والشهادات والامتثال السعودي')}
+              </h3>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await api.patch('/admin/settings', s);
+                  queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                  showToast(t('Platform settings saved!', 'تم حفظ إعدادات المنصة بنجاح!'));
+                }}
+                style={{ display: 'grid', gap: '0.75rem' }}
+              >
+                <div className="grid-2">
+                  <div>
+                    <label className="courses-filter-label">{t('Academy Name (EN)', 'اسم الأكاديمية (إنجليزي)')}</label>
+                    <input className="input" value={s.academyNameEn || ''} onChange={(e) => setSettingsDraft({ ...s, academyNameEn: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="courses-filter-label">{t('Academy Name (AR)', 'اسم الأكاديمية (عربي)')}</label>
+                    <input className="input" value={s.academyNameAr || ''} onChange={(e) => setSettingsDraft({ ...s, academyNameAr: e.target.value })} />
+                  </div>
+                </div>
+                <div>
+                  <label className="courses-filter-label">{t('Academy Logo URL (for Certificates)', 'رابط شعار الأكاديمية (للشهادات)')}</label>
+                  <input className="input" placeholder="https://..." value={s.academyLogoUrl || ''} onChange={(e) => setSettingsDraft({ ...s, academyLogoUrl: e.target.value })} />
+                </div>
+                <div className="grid-3">
+                  <div>
+                    <label className="courses-filter-label">{t('Min Progress %', 'نسبة الإتمام %')}</label>
+                    <input className="input" type="number" value={s.certMinProgressPct ?? 100} onChange={(e) => setSettingsDraft({ ...s, certMinProgressPct: Number(e.target.value) })} />
+                  </div>
+                  <div>
+                    <label className="courses-filter-label">{t('Min Exam %', 'درجة الاختبار %')}</label>
+                    <input className="input" type="number" value={s.certMinExamScorePct ?? 70} onChange={(e) => setSettingsDraft({ ...s, certMinExamScorePct: Number(e.target.value) })} />
+                  </div>
+                  <div>
+                    <label className="courses-filter-label">{t('Min Attendance %', 'نسبة الحضور %')}</label>
+                    <input className="input" type="number" value={s.certMinAttendancePct ?? 75} onChange={(e) => setSettingsDraft({ ...s, certMinAttendancePct: Number(e.target.value) })} />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: '0.45rem', padding: '0.75rem', borderRadius: '10px', background: 'var(--surface-2)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input type="checkbox" checked={Boolean(s.pdplComplianceMode)} onChange={(e) => setSettingsDraft({ ...s, pdplComplianceMode: e.target.checked })} />
+                    {t('Saudi PDPL Data Protection Compliance Mode', 'تفعيل الامتثال لنظام حماية البيانات الشخصية السعودي (PDPL)')}
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input type="checkbox" checked={Boolean(s.nelcIntegrationEnabled)} onChange={(e) => setSettingsDraft({ ...s, nelcIntegrationEnabled: e.target.checked })} />
+                    {t('NELC (National eLearning Center) Readiness', 'جاهزية التكامل مع المركز الوطني للتعليم الإلكتروني (NELC)')}
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input type="checkbox" checked={Boolean(s.enableVideoProtection)} onChange={(e) => setSettingsDraft({ ...s, enableVideoProtection: e.target.checked })} />
+                    {t('Protect Videos from Unauthorized Download', 'حماية الفيديوهات والمحتوى من التحميل غير المصرح به')}
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input type="checkbox" checked={Boolean(s.enableAiAssistant)} onChange={(e) => setSettingsDraft({ ...s, enableAiAssistant: e.target.checked })} />
+                    {t('Enable AI Learning Assistant Widget', 'تفعيل المساعد الذكي (AI Assistant)')}
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input type="checkbox" checked={Boolean(s.enableWhatsappAlerts)} onChange={(e) => setSettingsDraft({ ...s, enableWhatsappAlerts: e.target.checked })} />
+                    {t('Enable WhatsApp Notifications Integration', 'تفعيل إشعارات واتساب')}
+                  </label>
+                </div>
+                <button type="submit" className="btn btn-primary">{t('Save All Platform Settings', 'حفظ كافة إعدادات المنصة')}</button>
+              </form>
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>
+                <Database size={18} style={{ verticalAlign: 'middle' }} />{' '}
+                {t('Automated Backup & Data Export', 'النسخ الاحتياطي التلقائي وتصدير البيانات')}
+              </h3>
+              <p style={{ color: 'var(--muted)', lineHeight: 1.6 }}>
+                {t(
+                  'Export a full encrypted-ready JSON snapshot of users, courses, enrollments, certificates, orders, and CRM leads.',
+                  'قم بتصدير نسخة احتياطية شاملة بصيغة JSON لجميع المستخدمين، الدورات، الشهادات، الطلبات، وسجلات العملاء.'
+                )}
+              </p>
+              <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'var(--surface-2)', marginBottom: '1rem', fontSize: '0.86rem' }}>
+                <div>{t('Backup Retention Policy:', 'سياسة الاحتفاظ بالنسخ:')} <strong>{s.backupRetentionDays ?? 30} {t('days', 'يوم')}</strong></div>
+                <div style={{ marginTop: '0.3rem' }}>
+                  {t('Last Backup:', 'آخر نسخة احتياطية:')}{' '}
+                  <strong>{s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString() : t('Ready for export', 'جاهز للتصدير')}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  const res = await api.get('/admin/backup/export');
+                  const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `codly-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+                  showToast(t('Full database backup exported!', 'تم تصدير النسخة الاحتياطية بنجاح!'));
+                }}
+              >
+                <Download size={16} /> {t('Download Full Backup Now', 'تحميل نسخة احتياطية كاملة الآن')}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Account Inspector Modal */}
       {selectedAccountId && inspectedAccount && (

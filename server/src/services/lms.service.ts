@@ -4,10 +4,13 @@ import { dispatchNotification, emitGlobal } from './realtime.service.js';
 
 export async function syncCourseProgressAndCertificate(userId: string, courseId: string) {
   return prisma.$transaction(async (tx) => {
-    const requiredLessons = await tx.lesson.findMany({
-      where: { section: { courseId }, isRequired: true },
-      select: { id: true },
-    });
+    const [requiredLessons, settings] = await Promise.all([
+      tx.lesson.findMany({
+        where: { section: { courseId }, isRequired: true },
+        select: { id: true },
+      }),
+      tx.platformSettings.findUnique({ where: { id: 'default' } }),
+    ]);
 
     const completedCount = await tx.lessonProgress.count({
       where: {
@@ -19,13 +22,14 @@ export async function syncCourseProgressAndCertificate(userId: string, courseId:
 
     const total = requiredLessons.length;
     const progressPct = total === 0 ? 100 : Math.round((completedCount / total) * 1000) / 10;
-    const isCompleted = progressPct >= 100;
+    const minRequired = settings?.certMinProgressPct ?? 100;
+    const isCompleted = progressPct >= minRequired;
 
     const enrollment = await tx.enrollment.update({
       where: { userId_courseId: { userId, courseId } },
       data: {
         progressPct,
-        completedAt: isCompleted ? new Date() : null,
+        completedAt: progressPct >= 100 ? new Date() : null,
         lastAccessedAt: new Date(),
       },
       include: { course: true },
@@ -34,7 +38,7 @@ export async function syncCourseProgressAndCertificate(userId: string, courseId:
     let certificate = null;
     if (isCompleted) {
       certificate = await tx.certificate.findUnique({
-        where: { userId_courseId: { userId, courseId } },
+        where: { userId_courseId_type: { userId, courseId, type: 'COMPLETION' } },
       });
 
       if (!certificate) {
@@ -44,14 +48,24 @@ export async function syncCourseProgressAndCertificate(userId: string, courseId:
           .toUpperCase()}`;
 
         certificate = await tx.certificate.create({
-          data: { userId, courseId, certificateCode },
+          data: {
+            userId,
+            courseId,
+            certificateCode,
+            type: 'COMPLETION',
+            scorePct: progressPct,
+            metadata: {
+              academyNameEn: settings?.academyNameEn ?? 'CODLY Academy',
+              academyNameAr: settings?.academyNameAr ?? 'أكاديمية كودلي',
+            },
+          },
         });
 
         await dispatchNotification(tx, {
           userId,
           type: 'CERTIFICATE_ISSUED',
-          titleEn: 'Certificate Unlocked!',
-          titleAr: 'تم إصدار شهادتك المعتمدة!',
+          titleEn: 'Completion Certificate Unlocked!',
+          titleAr: 'تم إصدار شهادة إتمام الدورة!',
           bodyEn: `Congratulations! You completed ${enrollment.course.titleEn}. Certificate ID: ${certificateCode}`,
           bodyAr: `تهانينا! لقد أتممت دورة ${enrollment.course.titleAr}. رقم الشهادة: ${certificateCode}`,
           deepLink: `/verify/${certificateCode}`,
@@ -61,6 +75,62 @@ export async function syncCourseProgressAndCertificate(userId: string, courseId:
 
     return { enrollment, certificate };
   });
+}
+
+export async function issueTypedCertificate(params: {
+  userId: string;
+  courseId: string;
+  type: 'COMPLETION' | 'ATTENDANCE' | 'EXAM_PASS';
+  scorePct?: number;
+}) {
+  const { userId, courseId, type, scorePct } = params;
+  const existing = await prisma.certificate.findUnique({
+    where: { userId_courseId_type: { userId, courseId, type } },
+  });
+  if (existing) return existing;
+
+  const [course, settings] = await Promise.all([
+    prisma.course.findUnique({ where: { id: courseId } }),
+    prisma.platformSettings.findUnique({ where: { id: 'default' } }),
+  ]);
+  if (!course) return null;
+
+  const prefix = type === 'ATTENDANCE' ? 'ATT' : type === 'EXAM_PASS' ? 'EXM' : 'CODLY';
+  const certificateCode = `${prefix}-${new Date().getFullYear()}-${crypto
+    .randomBytes(3)
+    .toString('hex')
+    .toUpperCase()}`;
+
+  const cert = await prisma.certificate.create({
+    data: {
+      userId,
+      courseId,
+      certificateCode,
+      type,
+      scorePct: scorePct ?? null,
+      metadata: {
+        academyNameEn: settings?.academyNameEn ?? 'CODLY Academy',
+        academyNameAr: settings?.academyNameAr ?? 'أكاديمية كودلي',
+      },
+    },
+  });
+
+  const typeLabelEn =
+    type === 'ATTENDANCE' ? 'Attendance Certificate' : type === 'EXAM_PASS' ? 'Exam Excellence Certificate' : 'Completion Certificate';
+  const typeLabelAr =
+    type === 'ATTENDANCE' ? 'شهادة حضور' : type === 'EXAM_PASS' ? 'شهادة اجتياز الاختبار' : 'شهادة إتمام';
+
+  await dispatchNotification(prisma, {
+    userId,
+    type: 'CERTIFICATE_ISSUED',
+    titleEn: `${typeLabelEn} Issued!`,
+    titleAr: `تم إصدار ${typeLabelAr}!`,
+    bodyEn: `Your ${typeLabelEn} for ${course.titleEn} is ready. Serial: ${certificateCode}`,
+    bodyAr: `شهادتك (${typeLabelAr}) لدورة ${course.titleAr} جاهزة. الرقم التسلسلي: ${certificateCode}`,
+    deepLink: `/verify/${certificateCode}`,
+  });
+
+  return cert;
 }
 
 export async function fulfillOrderTransaction(params: {

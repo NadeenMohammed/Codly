@@ -65,6 +65,10 @@ model User {
   approvalStatus      ApprovalStatus @default(APPROVED)
   preferredLanguage   String         @default("en")
   preferredTheme      String         @default("light")
+  phone               String?
+  whatsappOptIn       Boolean        @default(false)
+  twoFactorEnabled    Boolean        @default(false)
+  twoFactorSecret     String?
   emailVerifiedAt     DateTime?
   lastLoginAt         DateTime?
   resetTokenHash      String?        @unique
@@ -139,22 +143,27 @@ model InstructorProfile {
 }
 
 model NotificationPreference {
-  id                 String  @id @default(cuid())
-  userId             String  @unique
-  emailNotifications Boolean @default(true)
-  pushNotifications  Boolean @default(true)
-  promotionalEmails  Boolean @default(false)
+  id                    String  @id @default(cuid())
+  userId                String  @unique
+  emailNotifications    Boolean @default(true)
+  pushNotifications     Boolean @default(true)
+  promotionalEmails     Boolean @default(false)
+  whatsappNotifications Boolean @default(true)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model RefreshToken {
-  id        String    @id @default(cuid())
-  userId    String
-  tokenHash String    @unique
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique
+  deviceLabel String    @default("Web Browser")
+  ipAddress   String?
+  userAgent   String?
+  lastUsedAt  DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -469,6 +478,7 @@ model Attendance {
   id         String   @id @default(cuid())
   sessionId  String
   userId     String
+  status     String   @default("PRESENT") // PRESENT | ABSENT | LATE
   attendedAt DateTime @default(now())
 
   session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -516,12 +526,15 @@ model Certificate {
   certificateCode String   @unique
   userId          String
   courseId        String
+  type            String   @default("COMPLETION") // COMPLETION | ATTENDANCE | EXAM_PASS
+  scorePct        Float?
+  metadata        Json?
   issuedAt        DateTime @default(now())
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, courseId])
+  @@unique([userId, courseId, type])
 }
 
 model LearningPath {
@@ -771,4 +784,41 @@ model SupportMessage {
   sender User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([ticketId, createdAt])
+}
+
+model PlatformSettings {
+  id                     String    @id @default("default")
+  academyNameEn          String    @default("CODLY Academy")
+  academyNameAr          String    @default("أكاديمية كودلي")
+  academyLogoUrl         String?
+  certMinProgressPct     Int       @default(100)
+  certMinExamScorePct    Int       @default(70)
+  certMinAttendancePct   Int       @default(75)
+  certFooterTextEn       String    @default("Verified Electronic Certificate — CODLY Professional LMS")
+  certFooterTextAr       String    @default("شهادة إلكترونية موثقة — منصة كودلي التعليمية")
+  enableAiAssistant      Boolean   @default(true)
+  enableWhatsappAlerts   Boolean   @default(true)
+  enableVideoProtection  Boolean   @default(true)
+  pdplComplianceMode     Boolean   @default(true)
+  nelcIntegrationEnabled Boolean   @default(true)
+  requireTwoFactorAdmin  Boolean   @default(false)
+  backupRetentionDays    Int       @default(30)
+  lastBackupAt           DateTime?
+  updatedAt              DateTime  @updatedAt
+}
+
+model CrmLead {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  company   String?
+  topic     String
+  source    String   @default("CONTACT_FORM") // CONTACT_FORM | ENTERPRISE | WHATSAPP | MANUAL
+  status    String   @default("NEW") // NEW | CONTACTED | QUALIFIED | CONVERTED | ARCHIVED
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
 }

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { requireAuth, requireRoles } from '../middleware/rbac.middleware.js';
 import { dispatchNotification, emitGlobal } from '../services/realtime.service.js';
+import { issueTypedCertificate } from '../services/lms.service.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRoles('ADMIN', 'SUPER_ADMIN'));
@@ -43,6 +44,13 @@ adminRouter.get('/overview', async (_req, res, next) => {
       auditLogs,
       coupons,
       blogPosts,
+      certificates,
+      attendances,
+      quizAttempts,
+      supportTickets,
+      crmLeads,
+      platformSettings,
+      categories,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { role: 'STUDENT' } }),
@@ -97,12 +105,57 @@ adminRouter.get('/overview', async (_req, res, next) => {
         },
       }),
       prisma.auditLog.findMany({
-        take: 20,
+        take: 40,
         orderBy: { createdAt: 'desc' },
         include: { actor: { select: { id: true, email: true, profile: true } } },
       }),
       prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } }),
       prisma.blogPost.findMany({ orderBy: { createdAt: 'desc' }, take: 20 }),
+      prisma.certificate.findMany({
+        take: 30,
+        orderBy: { issuedAt: 'desc' },
+        include: {
+          user: { select: { id: true, email: true, profile: true } },
+          course: { select: { id: true, titleEn: true, titleAr: true } },
+        },
+      }),
+      prisma.attendance.findMany({
+        take: 30,
+        orderBy: { attendedAt: 'desc' },
+        include: {
+          user: { select: { id: true, email: true, profile: true } },
+          session: { include: { course: { select: { id: true, titleEn: true, titleAr: true } } } },
+        },
+      }),
+      prisma.quizAttempt.findMany({
+        take: 30,
+        orderBy: { startedAt: 'desc' },
+        include: {
+          user: { select: { id: true, email: true, profile: true } },
+          quiz: { include: { course: { select: { id: true, titleEn: true, titleAr: true } } } },
+        },
+      }),
+      prisma.supportTicket.findMany({
+        take: 30,
+        orderBy: { updatedAt: 'desc' },
+        include: {
+          user: { select: { id: true, email: true, profile: true } },
+          messages: { orderBy: { createdAt: 'asc' }, include: { sender: { select: { id: true, email: true, role: true, profile: true } } } },
+        },
+      }),
+      prisma.crmLead.findMany({
+        take: 40,
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.platformSettings.upsert({
+        where: { id: 'default' },
+        create: { id: 'default' },
+        update: {},
+      }),
+      prisma.category.findMany({
+        orderBy: { nameEn: 'asc' },
+        include: { _count: { select: { courses: true } } },
+      }),
     ]);
 
     res.json({
@@ -118,6 +171,8 @@ adminRouter.get('/overview', async (_req, res, next) => {
         totalRevenue: Number(paymentsAgg._sum.amount ?? 0),
         activeSubscriptions,
         openTickets,
+        certificatesCount: certificates.length,
+        crmLeadsCount: crmLeads.length,
       },
       users: recentUsers,
       courses: coursesList,
@@ -125,6 +180,13 @@ adminRouter.get('/overview', async (_req, res, next) => {
       auditLogs,
       coupons,
       blogPosts,
+      certificates,
+      attendances,
+      quizAttempts,
+      supportTickets,
+      crmLeads,
+      platformSettings,
+      categories,
     });
   } catch (err) {
     next(err);
@@ -500,6 +562,319 @@ adminRouter.post('/blog', async (req, res, next) => {
       },
     });
     res.status(201).json({ post });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/settings', async (_req, res, next) => {
+  try {
+    const settings = await prisma.platformSettings.upsert({
+      where: { id: 'default' },
+      create: { id: 'default' },
+      update: {},
+    });
+    res.json({ settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/settings', async (req, res, next) => {
+  try {
+    const allowedFields = [
+      'academyNameEn',
+      'academyNameAr',
+      'academyLogoUrl',
+      'certMinProgressPct',
+      'certMinExamScorePct',
+      'certMinAttendancePct',
+      'certFooterTextEn',
+      'certFooterTextAr',
+      'enableAiAssistant',
+      'enableWhatsappAlerts',
+      'enableVideoProtection',
+      'pdplComplianceMode',
+      'nelcIntegrationEnabled',
+      'requireTwoFactorAdmin',
+      'backupRetentionDays',
+    ] as const;
+
+    const data: Record<string, unknown> = {};
+    for (const key of allowedFields) {
+      if (req.body[key] !== undefined) data[key] = req.body[key];
+    }
+
+    const settings = await prisma.platformSettings.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', ...data },
+      update: data,
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'PLATFORM_SETTINGS_UPDATED',
+        entityType: 'PlatformSettings',
+        entityId: 'default',
+        metadata: data as object,
+      },
+    });
+
+    res.json({ settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/backup/export', async (req, res, next) => {
+  try {
+    const [users, categories, courses, enrollments, certificates, orders, coupons, crmLeads, settings] =
+      await Promise.all([
+        prisma.user.findMany({
+          select: {
+            id: true,
+            email: true,
+            role: true,
+            status: true,
+            approvalStatus: true,
+            preferredLanguage: true,
+            phone: true,
+            twoFactorEnabled: true,
+            createdAt: true,
+            profile: true,
+          },
+        }),
+        prisma.category.findMany(),
+        prisma.course.findMany(),
+        prisma.enrollment.findMany(),
+        prisma.certificate.findMany(),
+        prisma.order.findMany({ include: { payments: true } }),
+        prisma.coupon.findMany(),
+        prisma.crmLead.findMany(),
+        prisma.platformSettings.findUnique({ where: { id: 'default' } }),
+      ]);
+
+    await prisma.platformSettings.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', lastBackupAt: new Date() },
+      update: { lastBackupAt: new Date() },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'SYSTEM_BACKUP_EXPORTED',
+        entityType: 'PlatformSettings',
+        entityId: 'default',
+      },
+    });
+
+    res.json({
+      exportedAt: new Date().toISOString(),
+      platform: 'CODLY Professional LMS',
+      settings,
+      counts: {
+        users: users.length,
+        categories: categories.length,
+        courses: courses.length,
+        enrollments: enrollments.length,
+        certificates: certificates.length,
+        orders: orders.length,
+        coupons: coupons.length,
+        crmLeads: crmLeads.length,
+      },
+      data: { users, categories, courses, enrollments, certificates, orders, coupons, crmLeads },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/certificates/issue', async (req, res, next) => {
+  try {
+    const { userId, courseId, type = 'COMPLETION', scorePct } = req.body;
+    if (!userId || !courseId) return res.status(400).json({ error: 'userId and courseId are required' });
+    const certificate = await issueTypedCertificate({
+      userId,
+      courseId,
+      type,
+      scorePct: scorePct ? Number(scorePct) : undefined,
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'CERTIFICATE_MANUAL_ISSUED',
+        entityType: 'Certificate',
+        entityId: certificate?.id || 'unknown',
+        metadata: { userId, courseId, type },
+      },
+    });
+    res.status(201).json({ certificate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.delete('/certificates/:certificateId', async (req, res, next) => {
+  try {
+    await prisma.certificate.delete({ where: { id: req.params.certificateId.toString() } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/categories', async (req, res, next) => {
+  try {
+    const { nameEn, nameAr, description = '', icon = 'Code2' } = req.body;
+    if (!nameEn) return res.status(400).json({ error: 'Category name is required' });
+    const slug = `${nameEn.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString().slice(-3)}`;
+    const category = await prisma.category.create({
+      data: { slug, nameEn, nameAr: nameAr || nameEn, description, icon },
+    });
+    res.status(201).json({ category });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.delete('/categories/:categoryId', async (req, res, next) => {
+  try {
+    await prisma.category.delete({ where: { id: req.params.categoryId.toString() } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/tickets/:ticketId', async (req, res, next) => {
+  try {
+    const ticketId = req.params.ticketId.toString();
+    const { status, replyBody } = req.body;
+    const ticket = await prisma.supportTicket.update({
+      where: { id: ticketId },
+      data: {
+        ...(status ? { status } : {}),
+        assignedTo: req.user!.id,
+        ...(replyBody
+          ? {
+              messages: {
+                create: {
+                  senderId: req.user!.id,
+                  body: replyBody,
+                },
+              },
+            }
+          : {}),
+      },
+      include: {
+        user: { select: { id: true, email: true, profile: true } },
+        messages: { orderBy: { createdAt: 'asc' }, include: { sender: { select: { id: true, email: true, role: true, profile: true } } } },
+      },
+    });
+
+    await dispatchNotification(prisma, {
+      userId: ticket.userId,
+      type: 'SUPPORT_TICKET_UPDATED',
+      titleEn: `Support Ticket Updated (${ticket.ticketCode})`,
+      titleAr: `تحديث تذكرة الدعم (${ticket.ticketCode})`,
+      bodyEn: replyBody || `Status changed to ${ticket.status}`,
+      bodyAr: replyBody || `تم تحديث حالة التذكرة إلى ${ticket.status}`,
+      deepLink: `/support`,
+    });
+
+    res.json({ ticket });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/crm/leads', async (req, res, next) => {
+  try {
+    const { name, email, phone, company, topic, source = 'MANUAL', status = 'NEW', notes } = req.body;
+    if (!name || !email || !topic) return res.status(400).json({ error: 'Name, email, and topic are required' });
+    const lead = await prisma.crmLead.create({
+      data: { name, email, phone, company, topic, source, status, notes },
+    });
+    res.status(201).json({ lead });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/crm/leads/:leadId', async (req, res, next) => {
+  try {
+    const { status, notes } = req.body;
+    const lead = await prisma.crmLead.update({
+      where: { id: req.params.leadId.toString() },
+      data: {
+        ...(status ? { status } : {}),
+        ...(notes !== undefined ? { notes } : {}),
+      },
+    });
+    res.json({ lead });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.delete('/crm/leads/:leadId', async (req, res, next) => {
+  try {
+    await prisma.crmLead.delete({ where: { id: req.params.leadId.toString() } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/whatsapp/broadcast', async (req, res, next) => {
+  try {
+    const { target = 'ALL_STUDENTS', messageEn, messageAr } = req.body;
+    if (!messageEn) return res.status(400).json({ error: 'Message content is required' });
+
+    const roleFilter =
+      target === 'ALL_STUDENTS'
+        ? { role: 'STUDENT' as const }
+        : target === 'ALL_INSTRUCTORS'
+          ? { role: 'INSTRUCTOR' as const }
+          : {};
+
+    const users = await prisma.user.findMany({
+      where: { status: 'ACTIVE', ...roleFilter },
+      select: { id: true, phone: true, whatsappOptIn: true },
+    });
+
+    for (const u of users) {
+      await dispatchNotification(prisma, {
+        userId: u.id,
+        type: 'WHATSAPP_ALERT',
+        titleEn: 'CODLY WhatsApp & Portal Alert',
+        titleAr: 'تنبيه واتساب والمنصة من كودلي',
+        bodyEn: messageEn,
+        bodyAr: messageAr || messageEn,
+        deepLink: '/courses',
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'WHATSAPP_BROADCAST_SENT',
+        entityType: 'Notification',
+        entityId: target,
+        metadata: {
+          recipientsCount: users.length,
+          whatsappOptInCount: users.filter((u) => u.whatsappOptIn || u.phone).length,
+          messageEn,
+        },
+      },
+    });
+
+    res.status(201).json({
+      dispatched: users.length,
+      whatsappReachable: users.filter((u) => u.whatsappOptIn || u.phone).length,
+    });
   } catch (err) {
     next(err);
   }

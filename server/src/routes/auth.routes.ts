@@ -10,6 +10,64 @@ import { dispatchNotification, emitGlobal } from '../services/realtime.service.j
 
 export const authRouter = Router();
 
+function extractDeviceMeta(req: { headers: Record<string, string | string[] | undefined>; ip?: string }) {
+  const ua = String(req.headers['user-agent'] || 'Unknown Browser');
+  let deviceLabel = 'Desktop Browser';
+  if (/mobile|android|iphone|ipad/i.test(ua)) deviceLabel = 'Mobile Device';
+  else if (/edg/i.test(ua)) deviceLabel = 'Microsoft Edge';
+  else if (/chrome/i.test(ua)) deviceLabel = 'Google Chrome';
+  else if (/firefox/i.test(ua)) deviceLabel = 'Mozilla Firefox';
+  else if (/safari/i.test(ua)) deviceLabel = 'Apple Safari';
+  return {
+    deviceLabel,
+    ipAddress: req.ip || String(req.headers['x-forwarded-for'] || '127.0.0.1').split(',')[0],
+    userAgent: ua.slice(0, 240),
+  };
+}
+
+const BASE32_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function generateBase32Secret(bytes = 20): string {
+  const buf = crypto.randomBytes(bytes);
+  let bits = '';
+  for (const b of buf) bits += b.toString(2).padStart(8, '0');
+  let out = '';
+  for (let i = 0; i + 5 <= bits.length; i += 5) {
+    out += BASE32_CHARS[parseInt(bits.slice(i, i + 5), 2)];
+  }
+  return out;
+}
+
+function base32ToBuffer(secret: string): Buffer {
+  const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = '';
+  for (const ch of clean) {
+    const idx = BASE32_CHARS.indexOf(ch);
+    if (idx >= 0) bits += idx.toString(2).padStart(5, '0');
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) {
+    bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  }
+  return Buffer.from(bytes);
+}
+
+function generateTotp(secret: string, stepOffset = 0): string {
+  const counter = Math.floor(Date.now() / 30000) + stepOffset;
+  const buf = Buffer.alloc(8);
+  buf.writeUInt32BE(Math.floor(counter / 0x100000000), 0);
+  buf.writeUInt32BE(counter >>> 0, 4);
+  const hmac = crypto.createHmac('sha1', base32ToBuffer(secret)).update(buf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const code = ((hmac[offset] & 0x7f) << 24) | ((hmac[offset + 1] & 0xff) << 16) | ((hmac[offset + 2] & 0xff) << 8) | (hmac[offset + 3] & 0xff);
+  return String(code % 1000000).padStart(6, '0');
+}
+
+function verifyTotp(secret: string, code: string): boolean {
+  const trimmed = code.trim();
+  if (!/^\d{6}$/.test(trimmed)) return false;
+  return [-1, 0, 1].some((offset) => generateTotp(secret, offset) === trimmed);
+}
+
 const registerSchema = z.object({
   firstName: z.string().min(2),
   lastName: z.string().min(2),
@@ -105,10 +163,12 @@ authRouter.post('/register', async (req, res, next) => {
 
     const accessToken = signAccessToken({ sub: user.id, email: user.email, role: user.role });
     const refresh = generateRefreshToken();
+    const dev = extractDeviceMeta(req);
     await prisma.refreshToken.create({
       data: {
         userId: user.id,
         tokenHash: refresh.hash,
+        ...dev,
         expiresAt: new Date(Date.now() + 7 * 86400000),
       },
     });
@@ -135,7 +195,11 @@ authRouter.post('/register', async (req, res, next) => {
 
 authRouter.post('/login', async (req, res, next) => {
   try {
-    const schema = z.object({ email: z.string().email(), password: z.string().min(1) });
+    const schema = z.object({
+      email: z.string().email(),
+      password: z.string().min(1),
+      twoFactorCode: z.string().optional(),
+    });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid credentials format' });
 
@@ -153,15 +217,39 @@ authRouter.post('/login', async (req, res, next) => {
     const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
     if (!valid) return res.status(401).json({ error: 'Invalid email or password' });
 
+    if (user.twoFactorEnabled && user.twoFactorSecret) {
+      if (!parsed.data.twoFactorCode) {
+        return res.status(200).json({
+          requiresTwoFactor: true,
+          message: 'Two-factor authentication code is required.',
+        });
+      }
+      if (!verifyTotp(user.twoFactorSecret, parsed.data.twoFactorCode)) {
+        return res.status(401).json({ error: 'Invalid two-factor authentication code' });
+      }
+    }
+
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
 
     const accessToken = signAccessToken({ sub: user.id, email: user.email, role: user.role });
     const refresh = generateRefreshToken();
+    const dev = extractDeviceMeta(req);
     await prisma.refreshToken.create({
       data: {
         userId: user.id,
         tokenHash: refresh.hash,
+        ...dev,
         expiresAt: new Date(Date.now() + 7 * 86400000),
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'USER_LOGIN',
+        entityType: 'User',
+        entityId: user.id,
+        metadata: dev,
       },
     });
 
@@ -175,6 +263,9 @@ authRouter.post('/login', async (req, res, next) => {
         approvalStatus: user.approvalStatus,
         preferredLanguage: user.preferredLanguage,
         preferredTheme: user.preferredTheme,
+        twoFactorEnabled: user.twoFactorEnabled,
+        phone: user.phone,
+        whatsappOptIn: user.whatsappOptIn,
         profile: user.profile,
         instructorProfile: user.instructorProfile,
       },
@@ -253,12 +344,24 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
 
 authRouter.patch('/profile', requireAuth, async (req, res, next) => {
   try {
-    const { firstName, lastName, avatarUrl, bio, preferredLanguage, preferredTheme } = req.body;
+    const {
+      firstName,
+      lastName,
+      avatarUrl,
+      bio,
+      preferredLanguage,
+      preferredTheme,
+      phone,
+      whatsappOptIn,
+      whatsappNotifications,
+    } = req.body;
     const updated = await prisma.user.update({
       where: { id: req.user!.id },
       data: {
         ...(preferredLanguage ? { preferredLanguage } : {}),
         ...(preferredTheme ? { preferredTheme } : {}),
+        ...(phone !== undefined ? { phone: phone || null } : {}),
+        ...(typeof whatsappOptIn === 'boolean' ? { whatsappOptIn } : {}),
         profile: {
           update: {
             ...(firstName ? { firstName } : {}),
@@ -267,10 +370,195 @@ authRouter.patch('/profile', requireAuth, async (req, res, next) => {
             ...(bio !== undefined ? { bio } : {}),
           },
         },
+        ...(typeof whatsappNotifications === 'boolean'
+          ? {
+              notificationPref: {
+                upsert: {
+                  create: { whatsappNotifications },
+                  update: { whatsappNotifications },
+                },
+              },
+            }
+          : {}),
       },
-      include: { profile: true },
+      include: { profile: true, notificationPref: true, instructorProfile: true },
     });
     res.json({ user: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/2fa/setup', requireAuth, async (req, res, next) => {
+  try {
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+    const secret = generateBase32Secret(20);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { twoFactorSecret: secret },
+    });
+    const issuer = encodeURIComponent('CODLY LMS');
+    const account = encodeURIComponent(user.email);
+    const otpauthUrl = `otpauth://totp/${issuer}:${account}?secret=${secret}&issuer=${issuer}`;
+    res.json({
+      secret,
+      otpauthUrl,
+      sampleCode: generateTotp(secret, 0),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/2fa/enable', requireAuth, async (req, res, next) => {
+  try {
+    const code = String(req.body.code || '');
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+    if (!user.twoFactorSecret) {
+      return res.status(400).json({ error: 'Initialize 2FA setup first' });
+    }
+    if (!verifyTotp(user.twoFactorSecret, code)) {
+      return res.status(400).json({ error: 'Invalid 6-digit verification code' });
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { twoFactorEnabled: true },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'TWO_FACTOR_ENABLED',
+        entityType: 'User',
+        entityId: user.id,
+      },
+    });
+    res.json({ twoFactorEnabled: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/2fa/disable', requireAuth, async (req, res, next) => {
+  try {
+    await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { twoFactorEnabled: false, twoFactorSecret: null },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'TWO_FACTOR_DISABLED',
+        entityType: 'User',
+        entityId: req.user!.id,
+      },
+    });
+    res.json({ twoFactorEnabled: false });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.get('/sessions', requireAuth, async (req, res, next) => {
+  try {
+    const sessions = await prisma.refreshToken.findMany({
+      where: {
+        userId: req.user!.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { lastUsedAt: 'desc' },
+      select: {
+        id: true,
+        deviceLabel: true,
+        ipAddress: true,
+        userAgent: true,
+        lastUsedAt: true,
+        createdAt: true,
+        expiresAt: true,
+      },
+    });
+    res.json({ sessions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.delete('/sessions/:sessionId', requireAuth, async (req, res, next) => {
+  try {
+    await prisma.refreshToken.updateMany({
+      where: { id: String(req.params.sessionId), userId: req.user!.id },
+      data: { revokedAt: new Date() },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'SESSION_REVOKED',
+        entityType: 'RefreshToken',
+        entityId: String(req.params.sessionId),
+      },
+    });
+    res.json({ revoked: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.delete('/sessions', requireAuth, async (req, res, next) => {
+  try {
+    await prisma.refreshToken.updateMany({
+      where: { userId: req.user!.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    res.json({ revokedAll: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.get('/pdpl/export', requireAuth, async (req, res, next) => {
+  try {
+    const userId = req.user!.id;
+    const [user, enrollments, certificates, submissions, quizAttempts, attendances] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          phone: true,
+          whatsappOptIn: true,
+          preferredLanguage: true,
+          createdAt: true,
+          lastLoginAt: true,
+          profile: true,
+        },
+      }),
+      prisma.enrollment.findMany({ where: { userId }, include: { course: { select: { titleEn: true, titleAr: true, slug: true } } } }),
+      prisma.certificate.findMany({ where: { userId }, include: { course: { select: { titleEn: true, titleAr: true } } } }),
+      prisma.submission.findMany({ where: { userId }, include: { grade: true } }),
+      prisma.quizAttempt.findMany({ where: { userId } }),
+      prisma.attendance.findMany({ where: { userId }, include: { session: { select: { titleEn: true, startsAt: true } } } }),
+    ]);
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: userId,
+        action: 'PDPL_DATA_EXPORT',
+        entityType: 'User',
+        entityId: userId,
+      },
+    });
+
+    res.json({
+      exportedAt: new Date().toISOString(),
+      complianceStandard: 'Saudi PDPL (Personal Data Protection Law)',
+      user,
+      enrollments,
+      certificates,
+      submissions,
+      quizAttempts,
+      attendances,
+    });
   } catch (err) {
     next(err);
   }

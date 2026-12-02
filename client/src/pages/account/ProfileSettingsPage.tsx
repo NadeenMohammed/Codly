@@ -103,6 +103,17 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({ initia
   // Close account confirmation state
   const [confirmClose, setConfirmClose] = useState(false);
 
+  // 2FA & Active Devices state
+  const [twoFaSetup, setTwoFaSetup] = useState<{ secret: string; otpauthUrl: string; sampleCode?: string } | null>(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [activeSessions, setActiveSessions] = useState<Array<Record<string, any>>>([]);
+
+  useEffect(() => {
+    if (activeTab === 'security' && !isDemoSession) {
+      api.get('/auth/sessions').then((r) => setActiveSessions(r.data.sessions || [])).catch(() => {});
+    }
+  }, [activeTab, isDemoSession]);
+
   useEffect(() => {
     setFirstName(user?.profile?.firstName || user?.email || '');
     setLastName(user?.profile?.lastName || '');
@@ -750,6 +761,156 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({ initia
                 <div className="ps-actions-row">
                   <button type="submit" className="ps-save-btn">
                     {t('Change password', 'تغيير كلمة المرور')}
+                  </button>
+                </div>
+
+                <hr className="ps-divider" />
+
+                {/* Two-Factor Authentication (2FA) */}
+                <div className="ps-section">
+                  <label className="ps-label">
+                    <ShieldCheck size={14} style={{ verticalAlign: 'middle' }} />{' '}
+                    {t('Two-Factor Authentication (2FA):', 'المصادقة الثنائية (2FA):')}
+                  </label>
+                  {user?.twoFactorEnabled ? (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '0.85rem', borderRadius: '10px', border: '1px solid #10B981', background: 'rgba(16,185,129,0.08)' }}>
+                      <span>{t('2FA is currently ENABLED on your account.', 'المصادقة الثنائية مفعلة حالياً على حسابك.')}</span>
+                      <button
+                        type="button"
+                        className="btn btn-danger lp-btn-sm"
+                        onClick={async () => {
+                          await api.post('/auth/2fa/disable');
+                          await refreshUser();
+                          showToast(t('2FA disabled.', 'تم تعطيل المصادقة الثنائية.'));
+                        }}
+                      >
+                        {t('Disable 2FA', 'تعطيل')}
+                      </button>
+                    </div>
+                  ) : !twoFaSetup ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={async () => {
+                        const res = await api.post('/auth/2fa/setup');
+                        setTwoFaSetup(res.data);
+                      }}
+                    >
+                      {t('Enable Two-Factor Authentication (TOTP)', 'تفعيل المصادقة الثنائية (2FA)')}
+                    </button>
+                  ) : (
+                    <div style={{ padding: '1rem', borderRadius: '10px', border: '1px solid var(--border)', display: 'grid', gap: '0.65rem' }}>
+                      <div style={{ fontSize: '0.85rem' }}>
+                        {t('Secret Key for Authenticator App:', 'المفتاح السري لتطبيق المصادقة:')} <code>{twoFaSetup.secret}</code>
+                      </div>
+                      {twoFaSetup.sampleCode && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                          {t('Current verification code:', 'رمز التحقق الحالي:')} <strong>{twoFaSetup.sampleCode}</strong>
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <input
+                          className="ps-input"
+                          placeholder={t('Enter 6-digit code', 'أدخل الرمز المكون من 6 أرقام')}
+                          value={twoFaCode}
+                          onChange={(e) => setTwoFaCode(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="ps-save-btn"
+                          onClick={async () => {
+                            try {
+                              await api.post('/auth/2fa/enable', { code: twoFaCode });
+                              setTwoFaSetup(null);
+                              setTwoFaCode('');
+                              await refreshUser();
+                              showToast(t('2FA enabled successfully!', 'تم تفعيل المصادقة الثنائية بنجاح!'));
+                            } catch {
+                              showToast(t('Invalid 6-digit code', 'رمز التحقق غير صحيح'));
+                            }
+                          }}
+                        >
+                          {t('Verify & Enable', 'تأكيد وتفعيل')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <hr className="ps-divider" />
+
+                {/* Active Devices & Sessions */}
+                <div className="ps-section">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
+                    <label className="ps-label" style={{ margin: 0 }}>
+                      {t('Active Devices & Sessions:', 'الأجهزة والجلسات النشطة:')}
+                    </label>
+                    {activeSessions.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-outline lp-btn-sm"
+                        onClick={async () => {
+                          await api.delete('/auth/sessions');
+                          setActiveSessions([]);
+                          showToast(t('All active sessions revoked.', 'تم إنهاء جميع الجلسات النشطة.'));
+                        }}
+                      >
+                        {t('Revoke All', 'إنهاء الكل')}
+                      </button>
+                    )}
+                  </div>
+                  {activeSessions.length === 0 ? (
+                    <p style={{ fontSize: '0.84rem', color: 'var(--muted)', margin: 0 }}>
+                      {t('Only your current browser session is active.', 'جلسة المتصفح الحالية فقط نشطة.')}
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {activeSessions.map((ses) => (
+                        <div key={ses.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                          <div>
+                            <strong style={{ fontSize: '0.88rem' }}>{ses.deviceLabel}</strong>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                              IP: {ses.ipAddress || 'Unknown'} · {new Date(ses.lastUsedAt).toLocaleString()}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-outline lp-btn-sm"
+                            onClick={async () => {
+                              await api.delete(`/auth/sessions/${ses.id}`);
+                              setActiveSessions((prev) => prev.filter((x) => x.id !== ses.id));
+                              showToast(t('Session revoked', 'تم إنهاء الجلسة'));
+                            }}
+                          >
+                            {t('Revoke', 'إنهاء')}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <hr className="ps-divider" />
+
+                {/* Saudi PDPL Personal Data Export */}
+                <div className="ps-section">
+                  <label className="ps-label">{t('Saudi PDPL Data Portability:', 'تصدير البيانات الشخصية (نظام PDPL السعودي):')}</label>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={async () => {
+                      const res = await api.get('/auth/pdpl/export');
+                      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `codly-pdpl-data-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      showToast(t('PDPL personal data exported!', 'تم تصدير بياناتك الشخصية وفق نظام PDPL!'));
+                    }}
+                  >
+                    {t('Download My Personal Data (PDPL JSON)', 'تحميل بياناتي الشخصية (PDPL)')}
                   </button>
                 </div>
               </form>

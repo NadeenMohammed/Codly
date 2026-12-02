@@ -29,6 +29,9 @@ export interface PlatformUser {
   preferredLanguage: 'en' | 'ar';
   preferredTheme: 'light' | 'dark';
   approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  twoFactorEnabled?: boolean;
+  phone?: string | null;
+  whatsappOptIn?: boolean;
   profile?: {
     firstName: string;
     lastName: string;

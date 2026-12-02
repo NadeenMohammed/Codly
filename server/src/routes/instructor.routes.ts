@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { requireAuth, requireCourseAccess, requireRoles } from '../middleware/rbac.middleware.js';
 import { dispatchNotification, emitGlobal } from '../services/realtime.service.js';
+import { issueTypedCertificate } from '../services/lms.service.js';
 
 export const instructorRouter = Router();
 instructorRouter.use(requireAuth, requireRoles('INSTRUCTOR', 'TEACHING_ASSISTANT', 'ADMIN'));
@@ -14,14 +15,17 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         ? { teachingAssistants: { some: { userId } } }
         : { instructorId: userId };
 
-    const [courses, pendingSubmissions, gradedSubmissions, liveSessions, reviews] = await Promise.all([
+    const [courses, pendingSubmissions, gradedSubmissions, liveSessions, reviews, quizzes, assignments, studentEnrollments] = await Promise.all([
       prisma.course.findMany({
         where: whereCourse,
         include: {
           category: true,
           instructor: { include: { profile: true } },
-          sections: { include: { lessons: true }, orderBy: { position: 'asc' } },
-          _count: { select: { enrollments: true, reviews: true } },
+          sections: {
+            include: { lessons: { include: { resources: true }, orderBy: { position: 'asc' } } },
+            orderBy: { position: 'asc' },
+          },
+          _count: { select: { enrollments: true, reviews: true, quizzes: true, assignments: true } },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -44,12 +48,60 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
       }),
       prisma.liveSession.findMany({
         where: { course: whereCourse },
-        include: { course: true, _count: { select: { attendances: true } } },
+        include: {
+          course: true,
+          attendances: { include: { user: { select: { id: true, email: true, profile: true } } } },
+          _count: { select: { attendances: true } },
+        },
         orderBy: { startsAt: 'asc' },
       }),
       prisma.review.findMany({
         where: { course: whereCourse },
         select: { rating: true },
+      }),
+      prisma.quiz.findMany({
+        where: { course: whereCourse },
+        include: {
+          course: { select: { id: true, titleEn: true, titleAr: true } },
+          questions: { include: { options: true }, orderBy: { position: 'asc' } },
+          _count: { select: { attempts: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.assignment.findMany({
+        where: { course: whereCourse },
+        include: {
+          course: { select: { id: true, titleEn: true, titleAr: true } },
+          _count: { select: { submissions: true } },
+        },
+        orderBy: { dueDate: 'asc' },
+      }),
+      prisma.enrollment.findMany({
+        where: { course: whereCourse },
+        include: {
+          course: { select: { id: true, titleEn: true, titleAr: true } },
+          user: {
+            select: {
+              id: true,
+              email: true,
+              profile: true,
+              quizAttempts: {
+                where: { quiz: { course: whereCourse } },
+                select: { scorePct: true, passed: true, quizId: true },
+              },
+              submissions: {
+                where: { assignment: { course: whereCourse } },
+                include: { grade: true },
+              },
+              attendances: {
+                where: { session: { course: whereCourse } },
+                select: { status: true, sessionId: true },
+              },
+            },
+          },
+        },
+        orderBy: { lastAccessedAt: 'desc' },
+        take: 100,
       }),
     ]);
 
@@ -68,11 +120,17 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         avgRating,
         pendingSubmissionsCount: pendingSubmissions.length,
         totalGraded: gradedSubmissions.length,
+        quizzesCount: quizzes.length,
+        assignmentsCount: assignments.length,
+        liveSessionsCount: liveSessions.length,
       },
       courses,
       pendingSubmissions,
       gradedSubmissions,
       liveSessions,
+      quizzes,
+      assignments,
+      studentEnrollments,
     });
   } catch (err) {
     next(err);
@@ -374,6 +432,215 @@ instructorRouter.post('/courses/:courseId/live-sessions', requireCourseAccess, a
     }
 
     res.status(201).json({ session });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.post('/lessons/:lessonId/resources', async (req, res, next) => {
+  try {
+    const lessonId = req.params.lessonId.toString();
+    const { title, fileUrl, url, fileType, type } = req.body;
+    const finalUrl = url || fileUrl;
+    const finalType = type || fileType || 'PDF';
+    if (!title || !finalUrl) return res.status(400).json({ error: 'Title and url are required' });
+    const resource = await prisma.lessonResource.create({
+      data: { lessonId, title, url: finalUrl, type: finalType },
+    });
+    res.status(201).json({ resource });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.delete('/resources/:resourceId', async (req, res, next) => {
+  try {
+    await prisma.lessonResource.delete({ where: { id: req.params.resourceId.toString() } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.post('/courses/:courseId/quizzes', requireCourseAccess, async (req, res, next) => {
+  try {
+    const courseId = req.params.courseId.toString();
+    const {
+      titleEn,
+      titleAr,
+      passingScorePct = 70,
+      timeLimitMinutes = 20,
+      questions = [],
+    } = req.body;
+    if (!titleEn || !Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ error: 'Quiz title and at least one question are required' });
+    }
+
+    const quiz = await prisma.quiz.create({
+      data: {
+        courseId,
+        titleEn,
+        titleAr: titleAr || titleEn,
+        passingScorePct: Number(passingScorePct),
+        timeLimitMinutes: Number(timeLimitMinutes),
+        questions: {
+          create: questions.map((q: any, idx: number) => ({
+            promptEn: q.promptEn,
+            promptAr: q.promptAr || q.promptEn,
+            type: q.type || 'MCQ',
+            points: Number(q.points || 10),
+            position: idx + 1,
+            options: {
+              create: (q.options || []).map((opt: any) => ({
+                textEn: opt.textEn,
+                textAr: opt.textAr || opt.textEn,
+                isCorrect: Boolean(opt.isCorrect),
+              })),
+            },
+          })),
+        },
+      },
+      include: {
+        questions: { include: { options: true } },
+        course: { include: { enrollments: true } },
+      },
+    });
+
+    for (const enr of quiz.course.enrollments) {
+      await dispatchNotification(prisma, {
+        userId: enr.userId,
+        type: 'NEW_QUIZ',
+        titleEn: `New Quiz/Exam: ${quiz.titleEn}`,
+        titleAr: `اختبار جديد: ${quiz.titleAr}`,
+        bodyEn: `A new assessment is available in ${quiz.course.titleEn}.`,
+        bodyAr: `يتوفر اختبار جديد في دورة ${quiz.course.titleAr}.`,
+        deepLink: `/student/learn/${quiz.course.slug}`,
+      });
+    }
+
+    res.status(201).json({ quiz });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.get('/live-sessions/:sessionId/attendance', async (req, res, next) => {
+  try {
+    const sessionId = req.params.sessionId.toString();
+    const session = await prisma.liveSession.findUnique({
+      where: { id: sessionId },
+      include: {
+        course: {
+          include: {
+            enrollments: {
+              include: { user: { select: { id: true, email: true, profile: true } } },
+            },
+          },
+        },
+        attendances: true,
+      },
+    });
+    if (!session) return res.status(404).json({ error: 'Live session not found' });
+
+    const roster = session.course.enrollments.map((enr) => {
+      const rec = session.attendances.find((a) => a.userId === enr.userId);
+      return {
+        userId: enr.userId,
+        email: enr.user.email,
+        name: enr.user.profile?.displayName || `${enr.user.profile?.firstName || ''} ${enr.user.profile?.lastName || ''}`.trim() || enr.user.email,
+        status: rec?.status || 'UNMARKED',
+        attendedAt: rec?.attendedAt || null,
+      };
+    });
+
+    res.json({ session, roster });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.post('/live-sessions/:sessionId/attendance', async (req, res, next) => {
+  try {
+    const sessionId = req.params.sessionId.toString();
+    const records: Array<{ userId: string; status: 'PRESENT' | 'ABSENT' | 'LATE' }> = req.body.records || [];
+    const session = await prisma.liveSession.findUnique({
+      where: { id: sessionId },
+      include: { course: { include: { liveSessions: true } } },
+    });
+    if (!session) return res.status(404).json({ error: 'Live session not found' });
+
+    const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    const minAttPct = settings?.certMinAttendancePct ?? 75;
+    const totalSessions = Math.max(1, session.course.liveSessions.length);
+
+    for (const rec of records) {
+      await prisma.attendance.upsert({
+        where: { sessionId_userId: { sessionId, userId: rec.userId } },
+        create: { sessionId, userId: rec.userId, status: rec.status },
+        update: { status: rec.status, attendedAt: new Date() },
+      });
+
+      if (rec.status === 'PRESENT' || rec.status === 'LATE') {
+        const presentCount = await prisma.attendance.count({
+          where: {
+            userId: rec.userId,
+            session: { courseId: session.courseId },
+            status: { in: ['PRESENT', 'LATE'] },
+          },
+        });
+        const attPct = Math.round((presentCount / totalSessions) * 100);
+        if (attPct >= minAttPct) {
+          await issueTypedCertificate({
+            userId: rec.userId,
+            courseId: session.courseId,
+            type: 'ATTENDANCE',
+            scorePct: attPct,
+          });
+        }
+      }
+    }
+
+    res.json({ updated: records.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.post('/courses/:courseId/announcements', requireCourseAccess, async (req, res, next) => {
+  try {
+    const courseId = req.params.courseId.toString();
+    const { titleEn, titleAr, bodyEn, bodyAr } = req.body;
+    if (!titleEn || !bodyEn) return res.status(400).json({ error: 'Title and message body are required' });
+
+    const course = await prisma.course.findUnique({
+      where: { id: courseId },
+      include: { enrollments: true },
+    });
+    if (!course) return res.status(404).json({ error: 'Course not found' });
+
+    for (const enr of course.enrollments) {
+      await dispatchNotification(prisma, {
+        userId: enr.userId,
+        type: 'INSTRUCTOR_ANNOUNCEMENT',
+        titleEn: `[${course.titleEn}] ${titleEn}`,
+        titleAr: `[${course.titleAr}] ${titleAr || titleEn}`,
+        bodyEn,
+        bodyAr: bodyAr || bodyEn,
+        deepLink: `/student/learn/${course.slug}`,
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: req.user!.id,
+        action: 'COURSE_ANNOUNCEMENT_SENT',
+        entityType: 'Course',
+        entityId: course.id,
+        metadata: { recipients: course.enrollments.length, titleEn },
+      },
+    });
+
+    res.status(201).json({ sentTo: course.enrollments.length });
   } catch (err) {
     next(err);
   }

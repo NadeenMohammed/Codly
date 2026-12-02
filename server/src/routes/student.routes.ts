@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { requireAuth } from '../middleware/rbac.middleware.js';
-import { syncCourseProgressAndCertificate } from '../services/lms.service.js';
+import { issueTypedCertificate, syncCourseProgressAndCertificate } from '../services/lms.service.js';
 import { dispatchNotification } from '../services/realtime.service.js';
 
 export const studentRouter = Router();
@@ -10,8 +10,18 @@ studentRouter.use(requireAuth);
 studentRouter.get('/dashboard', async (req, res, next) => {
   try {
     const userId = req.user!.id;
-    const [enrollments, certificates, upcomingSessions, pendingAssignments, recentNotifications, profile] =
-      await Promise.all([
+    const [
+      enrollments,
+      certificates,
+      upcomingSessions,
+      pendingAssignments,
+      recentNotifications,
+      profile,
+      gradedSubmissions,
+      quizAttempts,
+      attendances,
+      platformSettings,
+    ] = await Promise.all([
         prisma.enrollment.findMany({
           where: { userId },
           include: {
@@ -19,22 +29,22 @@ studentRouter.get('/dashboard', async (req, res, next) => {
               include: {
                 category: true,
                 instructor: { include: { profile: true } },
-                sections: { include: { lessons: true } },
+                sections: { include: { lessons: { include: { resources: true } } } },
               },
             },
           },
           orderBy: { lastAccessedAt: 'desc' },
         }),
-        prisma.certificate.findMany({ where: { userId }, include: { course: true } }),
+        prisma.certificate.findMany({ where: { userId }, include: { course: true }, orderBy: { issuedAt: 'desc' } }),
         prisma.liveSession.findMany({
           where: {
             course: { enrollments: { some: { userId } } },
-            startsAt: { gte: new Date() },
+            startsAt: { gte: new Date(Date.now() - 3 * 3600000) },
             status: 'SCHEDULED',
           },
-          include: { course: true },
+          include: { course: true, attendances: { where: { userId } } },
           orderBy: { startsAt: 'asc' },
-          take: 5,
+          take: 10,
         }),
         prisma.assignment.findMany({
           where: {
@@ -43,14 +53,33 @@ studentRouter.get('/dashboard', async (req, res, next) => {
           },
           include: { course: true },
           orderBy: { dueDate: 'asc' },
-          take: 5,
+          take: 8,
         }),
         prisma.notification.findMany({
           where: { userId },
           orderBy: { createdAt: 'desc' },
-          take: 10,
+          take: 15,
         }),
         prisma.userProfile.findUnique({ where: { userId } }),
+        prisma.submission.findMany({
+          where: { userId, status: 'GRADED' },
+          include: { assignment: { include: { course: true } }, grade: true },
+          orderBy: { updatedAt: 'desc' },
+          take: 20,
+        }),
+        prisma.quizAttempt.findMany({
+          where: { userId },
+          include: { quiz: { include: { course: true } } },
+          orderBy: { startedAt: 'desc' },
+          take: 20,
+        }),
+        prisma.attendance.findMany({
+          where: { userId },
+          include: { session: { include: { course: true } } },
+          orderBy: { attendedAt: 'desc' },
+          take: 20,
+        }),
+        prisma.platformSettings.findUnique({ where: { id: 'default' } }),
       ]);
 
     const completedCourses = enrollments.filter((e) => e.progressPct >= 100).length;
@@ -75,6 +104,10 @@ studentRouter.get('/dashboard', async (req, res, next) => {
       upcomingSessions,
       pendingAssignments,
       recentNotifications,
+      gradedSubmissions,
+      quizAttempts,
+      attendances,
+      platformSettings,
     });
   } catch (err) {
     next(err);
@@ -137,6 +170,7 @@ studentRouter.get('/learn/:slug', async (req, res, next) => {
         },
         quizzes: { include: { questions: { include: { options: true } }, attempts: { where: { userId } } } },
         assignments: { include: { submissions: { where: { userId }, include: { grade: true } } } },
+        liveSessions: { include: { attendances: { where: { userId } } }, orderBy: { startsAt: 'asc' } },
         discussions: {
           include: {
             user: { include: { profile: true } },
@@ -157,7 +191,8 @@ studentRouter.get('/learn/:slug', async (req, res, next) => {
       return res.status(403).json({ error: 'You are not enrolled in this course' });
     }
 
-    res.json({ course, enrollment });
+    const platformSettings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    res.json({ course, enrollment, platformSettings });
   } catch (err) {
     next(err);
   }
@@ -271,7 +306,20 @@ studentRouter.post('/quizzes/:quizId/submit', async (req, res, next) => {
       include: { answers: true },
     });
 
-    res.status(201).json({ attempt });
+    let examCertificate = null;
+    if (passed) {
+      const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+      if (scorePct >= (settings?.certMinExamScorePct ?? 70)) {
+        examCertificate = await issueTypedCertificate({
+          userId,
+          courseId: quiz.courseId,
+          type: 'EXAM_PASS',
+          scorePct,
+        });
+      }
+    }
+
+    res.status(201).json({ attempt, examCertificate });
   } catch (err) {
     next(err);
   }
@@ -324,4 +372,81 @@ studentRouter.post('/code/execute', async (req, res) => {
     executionTimeMs: 42,
     stdout: `[CODLY Isolated Sandbox (${language})]\nCompiled & executed ${lines} lines successfully.\nTest Suite: 3/3 passed.`,
   });
+});
+
+studentRouter.post('/live-sessions/:sessionId/checkin', async (req, res, next) => {
+  try {
+    const userId = req.user!.id;
+    const sessionId = req.params.sessionId.toString();
+    const session = await prisma.liveSession.findUnique({
+      where: { id: sessionId },
+      include: { course: { include: { liveSessions: true } } },
+    });
+    if (!session) return res.status(404).json({ error: 'Live session not found' });
+
+    const attendance = await prisma.attendance.upsert({
+      where: { sessionId_userId: { sessionId, userId } },
+      create: { sessionId, userId, status: 'PRESENT' },
+      update: { status: 'PRESENT', attendedAt: new Date() },
+    });
+
+    const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    const minAttPct = settings?.certMinAttendancePct ?? 75;
+    const totalSessions = Math.max(1, session.course.liveSessions.length);
+    const presentCount = await prisma.attendance.count({
+      where: { userId, session: { courseId: session.courseId }, status: { in: ['PRESENT', 'LATE'] } },
+    });
+    const attPct = Math.round((presentCount / totalSessions) * 100);
+    let attendanceCertificate = null;
+    if (attPct >= minAttPct) {
+      attendanceCertificate = await issueTypedCertificate({
+        userId,
+        courseId: session.courseId,
+        type: 'ATTENDANCE',
+        scorePct: attPct,
+      });
+    }
+
+    res.json({ attendance, attendanceCertificate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+studentRouter.post('/courses/:courseId/message-instructor', async (req, res, next) => {
+  try {
+    const userId = req.user!.id;
+    const { subject, message } = req.body;
+    if (!subject || !message) return res.status(400).json({ error: 'Subject and message are required' });
+
+    const course = await prisma.course.findUnique({ where: { id: req.params.courseId.toString() } });
+    if (!course) return res.status(404).json({ error: 'Course not found' });
+
+    const student = await prisma.user.findUnique({ where: { id: userId }, include: { profile: true } });
+    const studentName = student?.profile?.displayName || student?.email || 'Student';
+
+    await dispatchNotification(prisma, {
+      userId: course.instructorId,
+      type: 'STUDENT_MESSAGE',
+      titleEn: `Message from ${studentName}: ${subject}`,
+      titleAr: `رسالة من ${studentName}: ${subject}`,
+      bodyEn: message,
+      bodyAr: message,
+      deepLink: `/instructor`,
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: userId,
+        action: 'STUDENT_MESSAGED_INSTRUCTOR',
+        entityType: 'Course',
+        entityId: course.id,
+        metadata: { subject, message, instructorId: course.instructorId },
+      },
+    });
+
+    res.status(201).json({ sent: true });
+  } catch (err) {
+    next(err);
+  }
 });

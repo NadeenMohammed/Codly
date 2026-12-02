@@ -22,6 +22,8 @@ import { CoursePlayerPage, StudentDashboardPage } from './pages/dashboards/Stude
 import { InstructorHubPage } from './pages/dashboards/InstructorHubPage';
 import { AdminDashboardPage } from './pages/dashboards/AdminDashboardPage';
 import { ParentDashboardPage, SupportDashboardPage } from './pages/dashboards/ParentSupportPortals';
+import { LegalCompliancePage } from './pages/public/LegalCompliancePage';
+import { AiAssistantWidget } from './components/common/AiAssistantWidget';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = usePlatform();
@@ -47,6 +49,7 @@ export default function App() {
           <Route path="/contact" element={<ContactAndHelpPage />} />
           <Route path="/verify" element={<CertificateVerifyPage />} />
           <Route path="/verify/:code" element={<CertificateVerifyPage />} />
+          <Route path="/legal" element={<LegalCompliancePage />} />
 
           {/* Auth Routes */}
           <Route path="/login" element={<LoginPage />} />
@@ -157,6 +160,7 @@ export default function App() {
         </Routes>
       </main>
       <Footer />
+      <AiAssistantWidget />
     </div>
   );
 }

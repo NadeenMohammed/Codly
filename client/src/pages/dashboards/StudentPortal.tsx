@@ -10,17 +10,22 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
+  FileText,
   Heart,
   Play,
   Send,
   Settings,
+  ShieldCheck,
   Terminal,
+  Video,
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { usePlatform } from '../../context/PlatformContext';
 import { fallbackCategories, fallbackCourses } from '../../data/catalogFallback';
 import { CourseCard, CourseThumbnailArt, getCourseMetadata } from '../../components/courses/CourseCard';
+import { QrCodeSvg } from '../../components/common/QrCodeSvg';
 
 const WISHLIST_STORAGE_KEY = 'codly_wishlist_courses';
 
@@ -258,6 +263,9 @@ export const StudentDashboardPage: React.FC = () => {
   const enrollments = isDemoSession ? DEMO_STUDENT_ENROLLMENTS : (data?.enrollments ?? []);
   const certificates = isDemoSession ? DEMO_CERTIFICATES : (data?.certificates ?? []);
   const notifications = isDemoSession ? DEMO_NOTIFICATIONS : (data?.recentNotifications ?? []);
+  const gradedSubmissions: Record<string, any>[] = data?.gradedSubmissions ?? [];
+  const quizAttempts: Record<string, any>[] = data?.quizAttempts ?? [];
+  const attendances: Record<string, any>[] = data?.attendances ?? [];
 
   const wishlistedCourses = useMemo(
     () => fallbackCourses.filter((c) => wishlistKeys.includes(c.slug) || wishlistKeys.includes(c.id)),
@@ -333,6 +341,7 @@ export const StudentDashboardPage: React.FC = () => {
                 [
                   { id: 'learning', labelEn: 'All courses', labelAr: 'دوراتي', icon: <BookOpen size={15} /> },
                   { id: 'wishlist', labelEn: `Wishlist (${wishlistedCourses.length})`, labelAr: `المفضلة (${wishlistedCourses.length})`, icon: <Heart size={15} /> },
+                  { id: 'grades', labelEn: 'Grades & Attendance', labelAr: 'الدرجات والحضور', icon: <FileText size={15} /> },
                   { id: 'certificates', labelEn: 'Certificates', labelAr: 'الشهادات', icon: <Award size={15} /> },
                   { id: 'notifications', labelEn: 'Notifications', labelAr: 'الإشعارات', icon: <Bell size={15} /> },
                   { id: 'settings', labelEn: 'Account settings', labelAr: 'إعدادات الحساب', icon: <Settings size={15} /> },
@@ -405,14 +414,83 @@ export const StudentDashboardPage: React.FC = () => {
               </div>
             ))}
 
+          {activeSubTab === 'grades' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>{t('Assignment Grades', 'درجات الواجبات')}</h3>
+                {gradedSubmissions.length === 0 ? (
+                  <p style={{ color: 'var(--muted)' }}>{t('No graded assignments yet.', 'لا توجد واجبات مصححة بعد.')}</p>
+                ) : (
+                  gradedSubmissions.map((sub: Record<string, any>) => (
+                    <div key={sub.id} style={{ padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--border)', marginBottom: '0.6rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong>{lang === 'ar' ? sub.assignment?.titleAr : sub.assignment?.titleEn}</strong>
+                        <span className="badge badge-mint">
+                          {sub.grade?.score}/{sub.assignment?.maxScore || 100}
+                        </span>
+                      </div>
+                      {sub.grade?.feedback && (
+                        <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginTop: '0.35rem' }}>
+                          {sub.grade.feedback}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>{t('Quiz & Exam Results', 'نتائج الاختبارات')}</h3>
+                {quizAttempts.length === 0 ? (
+                  <p style={{ color: 'var(--muted)' }}>{t('No quizzes attempted yet.', 'لم تقم بأداء أي اختبار بعد.')}</p>
+                ) : (
+                  quizAttempts.map((att: Record<string, any>) => (
+                    <div key={att.id} style={{ padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--border)', marginBottom: '0.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <strong>{lang === 'ar' ? att.quiz?.titleAr : att.quiz?.titleEn}</strong>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                          {lang === 'ar' ? att.quiz?.course?.titleAr : att.quiz?.course?.titleEn}
+                        </div>
+                      </div>
+                      <span className={`badge ${att.passed ? 'badge-mint' : 'badge-amber'}`}>
+                        {Math.round(att.scorePct)}% {att.passed ? t('PASSED', 'ناجح') : t('RETRY', 'إعادة')}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>{t('Live Session Attendance', 'سجل الحضور والغياب')}</h3>
+                {attendances.length === 0 ? (
+                  <p style={{ color: 'var(--muted)' }}>{t('No live attendance records yet.', 'لا توجد سجلات حضور بعد.')}</p>
+                ) : (
+                  attendances.map((att: Record<string, any>) => (
+                    <div key={att.id} style={{ padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--border)', marginBottom: '0.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <strong>{lang === 'ar' ? att.session?.titleAr : att.session?.titleEn}</strong>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                          {new Date(att.attendedAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <span className={`badge ${att.status === 'ABSENT' ? 'badge-amber' : 'badge-cyan'}`}>
+                        {att.status || 'PRESENT'}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
           {activeSubTab === 'certificates' &&
             (certificates.length === 0 ? (
               <div className="card courses-empty-state">
                 <h3>{t('No certificates earned yet', 'لا توجد شهادات مكتسبة بعد')}</h3>
                 <p>
                   {t(
-                    'Complete 100% of a course to automatically unlock your verifiable CODLY certificate.',
-                    'أتمم ١٠٠٪ من أي دورة للحصول على شهادتك المعتمدة القابلة للتحقق تلقائياً.'
+                    'Complete 100% of a course, pass an exam, or meet live attendance requirements to unlock your verifiable CODLY certificate.',
+                    'أتمم الدورة أو اجتز الاختبار أو حقق نسبة الحضور المطلوبة للحصول على شهادتك المعتمدة برمز QR.'
                   )}
                 </p>
                 <Link to="/courses" className="btn btn-primary">
@@ -423,15 +501,28 @@ export const StudentDashboardPage: React.FC = () => {
               <div className="grid-3">
                 {certificates.map((cert: Record<string, any>) => (
                   <div key={cert.id} className="card-featured-dark">
-                    <span className="badge badge-mint">{t('VERIFIED CREDENTIAL', 'شهادة معتمدة')}</span>
-                    <h3 style={{ margin: '0.85rem 0 0.35rem' }}>
-                      {lang === 'ar' ? cert.course.titleAr : cert.course.titleEn}
-                    </h3>
-                    <p style={{ fontSize: '0.84rem', color: '#B4BCE0', marginBottom: '1.1rem' }}>
-                      ID: {cert.certificateCode}
-                    </p>
-                    <Link to={`/verify/${cert.certificateCode}`} className="btn btn-mint" style={{ width: '100%' }}>
-                      {t('View & Verify Certificate', 'عرض والتحقق من الشهادة')}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                      <div>
+                        <span className="badge badge-mint">
+                          {cert.type === 'ATTENDANCE'
+                            ? t('ATTENDANCE CERT', 'شهادة حضور')
+                            : cert.type === 'EXAM_PASS'
+                              ? t('EXAM EXCELLENCE', 'شهادة اجتياز اختبار')
+                              : t('COMPLETION CERT', 'شهادة إتمام')}
+                        </span>
+                        <h3 style={{ margin: '0.85rem 0 0.35rem' }}>
+                          {lang === 'ar' ? cert.course.titleAr : cert.course.titleEn}
+                        </h3>
+                        <p style={{ fontSize: '0.82rem', color: '#B4BCE0', margin: '0 0 0.5rem' }}>
+                          {t('Serial:', 'الرقم التسلسلي:')} {cert.certificateCode}
+                        </p>
+                      </div>
+                      <div style={{ background: '#fff', padding: '5px', borderRadius: '10px', flexShrink: 0 }}>
+                        <QrCodeSvg value={`${window.location.origin}/verify/${cert.certificateCode}`} size={64} />
+                      </div>
+                    </div>
+                    <Link to={`/verify/${cert.certificateCode}`} className="btn btn-mint" style={{ width: '100%', marginTop: '0.85rem' }}>
+                      {t('View, Print & Verify QR', 'عرض وطباعة والتحقق بالـ QR')}
                     </Link>
                   </div>
                 ))}
@@ -751,7 +842,7 @@ export const StudentDashboardPage: React.FC = () => {
 
 export const CoursePlayerPage: React.FC = () => {
   const { slug } = useParams();
-  const { lang, t, showToast } = usePlatform();
+  const { lang, t, showToast, user } = usePlatform();
   const queryClient = useQueryClient();
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState('');
@@ -759,6 +850,8 @@ export const CoursePlayerPage: React.FC = () => {
   const [noteText, setNoteText] = useState('');
   const [assignmentLink, setAssignmentLink] = useState('');
   const [quizAnswers, setQuizAnswers] = useState<Record<string, { optionId?: string }>>({});
+  const [contactSubject, setContactSubject] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['course-player', slug],
@@ -924,17 +1017,70 @@ export const CoursePlayerPage: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <div className="card-featured-dark" style={{ padding: '2rem' }}>
-                  <span className="badge badge-mint" style={{ marginBottom: '0.75rem' }}>
-                    {activeLesson.type} LESSON
-                  </span>
-                  <p style={{ lineHeight: 1.75, color: '#E2E8F8', margin: 0 }}>
+                <div className="card-featured-dark" style={{ padding: '1.5rem', position: 'relative', overflow: 'hidden' }} onContextMenu={(e) => e.preventDefault()}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span className="badge badge-mint">{activeLesson.type} LESSON</span>
+                    <span className="badge badge-purple" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <ShieldCheck size={13} /> {t('Download-Protected Stream', 'بث محمي ضد التحميل')}
+                    </span>
+                  </div>
+                  {activeLesson.videoUrl ? (
+                    <div style={{ position: 'relative', borderRadius: '12px', overflow: 'hidden', background: '#050814' }}>
+                      <video
+                        controls
+                        controlsList="nodownload noplaybackrate"
+                        disablePictureInPicture
+                        onContextMenu={(e) => e.preventDefault()}
+                        style={{ width: '100%', maxHeight: '380px', display: 'block' }}
+                        src={activeLesson.videoUrl}
+                      />
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '12px',
+                          insetInlineEnd: '14px',
+                          fontSize: '0.72rem',
+                          color: 'rgba(255,255,255,0.45)',
+                          pointerEvents: 'none',
+                          userSelect: 'none',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {user?.email || 'CODLY PROTECTED'}
+                      </div>
+                    </div>
+                  ) : null}
+                  <p style={{ lineHeight: 1.75, color: '#E2E8F8', margin: activeLesson.videoUrl ? '0.9rem 0 0' : 0 }}>
                     {activeLesson.contentMarkdown ||
                       t(
                         'Interactive lesson stream active. Review the concepts and mark complete to sync your progress.',
                         'بث الدرس التفاعلي نشط. راجع المفاهيم ثم اضغط على إتمام الدرس لمزامنة تقدمك.'
                       )}
                   </p>
+                </div>
+              )}
+
+              {/* Downloadable PDFs & Lesson Materials */}
+              {(activeLesson.resources ?? []).length > 0 && (
+                <div style={{ marginTop: '1rem', padding: '0.9rem', borderRadius: '12px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <strong style={{ display: 'block', marginBottom: '0.55rem' }}>
+                    <FileText size={15} style={{ verticalAlign: 'middle' }} />{' '}
+                    {t('Downloadable PDFs & Materials', 'ملفات PDF والمواد التعليمية')}
+                  </strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                    {(activeLesson.resources ?? []).map((res: Record<string, any>) => (
+                      <a
+                        key={res.id}
+                        href={res.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-outline lp-btn-sm"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                      >
+                        <Download size={14} /> {res.title} ({res.type})
+                      </a>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1079,6 +1225,86 @@ export const CoursePlayerPage: React.FC = () => {
               })}
             </div>
           ))}
+
+          {/* Live Classes & Check-in */}
+          {(course?.liveSessions ?? []).length > 0 && (
+            <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+              <h4 style={{ margin: '0 0 0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Video size={15} /> {t('Live Classes & Attendance', 'الحصص المباشرة والحضور')}
+              </h4>
+              {(course?.liveSessions ?? []).map((ses: Record<string, any>) => {
+                const attended = (ses.attendances ?? []).length > 0;
+                return (
+                  <div key={ses.id} style={{ padding: '0.65rem', borderRadius: '10px', border: '1px solid var(--border)', marginBottom: '0.5rem' }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{lang === 'ar' ? ses.titleAr : ses.titleEn}</div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--muted)', margin: '0.2rem 0 0.45rem' }}>
+                      {new Date(ses.startsAt).toLocaleString()} • {ses.provider}
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <a href={ses.meetingUrl} target="_blank" rel="noreferrer" className="btn btn-outline lp-btn-sm">
+                        {t('Join', 'انضمام')}
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-primary lp-btn-sm"
+                        disabled={attended}
+                        onClick={async () => {
+                          const res = await api.post(`/student/live-sessions/${ses.id}/checkin`);
+                          queryClient.invalidateQueries({ queryKey: ['course-player', slug] });
+                          queryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
+                          if (res.data?.attendanceCertificate) {
+                            showToast(t('Attendance recorded & Certificate issued!', 'تم تسجيل الحضور وإصدار شهادة الحضور!'));
+                          } else {
+                            showToast(t('Attendance checked in!', 'تم تسجيل حضورك بنجاح!'));
+                          }
+                        }}
+                      >
+                        {attended ? t('Attended', 'تم الحضور') : t('Check In', 'تسجيل الحضور')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Contact Instructor */}
+          <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+            <h4 style={{ margin: '0 0 0.6rem' }}>{t('Contact Instructor', 'التواصل مع المدرس')}</h4>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!course?.id || !contactSubject.trim() || !contactMessage.trim()) return;
+                await api.post(`/student/courses/${course.id}/message-instructor`, {
+                  subject: contactSubject,
+                  message: contactMessage,
+                });
+                setContactSubject('');
+                setContactMessage('');
+                showToast(t('Message sent to instructor!', 'تم إرسال رسالتك إلى المدرس!'));
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
+            >
+              <input
+                className="input"
+                required
+                placeholder={t('Question subject...', 'عنوان الرسالة...')}
+                value={contactSubject}
+                onChange={(e) => setContactSubject(e.target.value)}
+              />
+              <textarea
+                className="textarea"
+                rows={2}
+                required
+                placeholder={t('Ask your instructor...', 'اكتب سؤالك للمدرس...')}
+                value={contactMessage}
+                onChange={(e) => setContactMessage(e.target.value)}
+              />
+              <button type="submit" className="btn btn-outline lp-btn-sm">
+                <Send size={13} /> {t('Send Message', 'إرسال للمدرس')}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     </div>
