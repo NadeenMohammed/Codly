@@ -10,7 +10,7 @@ import { ZodError } from 'zod';
 import { env } from './config/env.js';
 import { prisma } from './config/prisma.js';
 import { verifyAccessToken } from './utils/tokens.js';
-import { setSocketServer } from './services/realtime.service.js';
+import { setSocketServer, markUserOnline, markUserOffline, emitToUser } from './services/realtime.service.js';
 import { authRouter } from './routes/auth.routes.js';
 import { publicRouter } from './routes/public.routes.js';
 import { studentRouter } from './routes/student.routes.js';
@@ -18,6 +18,7 @@ import { instructorRouter } from './routes/instructor.routes.js';
 import { adminRouter } from './routes/admin.routes.js';
 import { parentRouter, supportRouter } from './routes/parent-support.routes.js';
 import { commerceRouter, notificationRouter } from './routes/commerce-notif.routes.js';
+import { messagesRouter } from './routes/messages.routes.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -95,8 +96,33 @@ io.use((socket, next) => {
 });
 
 io.on('connection', (socket) => {
-  if (socket.data.userId) {
-    socket.join(`user:${socket.data.userId}`);
+  const uid = socket.data.userId as string | undefined;
+  if (uid) {
+    socket.join(`user:${uid}`);
+    markUserOnline(uid, socket.id);
+
+    socket.on('dm:typing', async (payload: { conversationId?: string; isTyping?: boolean }) => {
+      try {
+        if (!payload?.conversationId) return;
+        const conv = await prisma.directConversation.findUnique({
+          where: { id: String(payload.conversationId) },
+          select: { id: true, instructorId: true, studentId: true },
+        });
+        if (!conv || (conv.instructorId !== uid && conv.studentId !== uid)) return;
+        const recipientId = conv.instructorId === uid ? conv.studentId : conv.instructorId;
+        emitToUser(recipientId, 'dm:typing', {
+          conversationId: conv.id,
+          userId: uid,
+          isTyping: Boolean(payload.isTyping),
+        });
+      } catch {
+        // Ignore invalid typing payload
+      }
+    });
+
+    socket.on('disconnect', () => {
+      markUserOffline(uid, socket.id);
+    });
   }
 });
 
@@ -138,6 +164,7 @@ app.use('/api/v1/parent', parentRouter);
 app.use('/api/v1/support', supportRouter);
 app.use('/api/v1/commerce', commerceRouter);
 app.use('/api/v1/notifications', notificationRouter);
+app.use('/api/v1/messages', messagesRouter);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('[CODLY API Error]:', err);

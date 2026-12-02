@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { requireAuth } from '../middleware/rbac.middleware.js';
-import { getCourseLiveChat, issueTypedCertificate, postCourseLiveChatMessage, syncCourseProgressAndCertificate } from '../services/lms.service.js';
+import { issueTypedCertificate, syncCourseProgressAndCertificate } from '../services/lms.service.js';
+import { enrichCourseWithStats, getActivePromoBanner } from '../services/stats.service.js';
 import { dispatchNotification } from '../services/realtime.service.js';
 
 export const studentRouter = Router();
@@ -21,6 +22,7 @@ studentRouter.get('/dashboard', async (req, res, next) => {
       quizAttempts,
       attendances,
       platformSettings,
+      promoBanner,
     ] = await Promise.all([
         prisma.enrollment.findMany({
           where: { userId },
@@ -80,6 +82,7 @@ studentRouter.get('/dashboard', async (req, res, next) => {
           take: 20,
         }),
         prisma.platformSettings.findUnique({ where: { id: 'default' } }),
+        getActivePromoBanner(new Date(), userId),
       ]);
 
     const completedCourses = enrollments.filter((e) => e.progressPct >= 100).length;
@@ -99,7 +102,7 @@ studentRouter.get('/dashboard', async (req, res, next) => {
         streakDays: profile?.streakDays ?? 1,
         certificatesCount: certificates.length,
       },
-      enrollments,
+      enrollments: enrollments.map((e) => ({ ...e, course: enrichCourseWithStats(e.course) })),
       certificates,
       upcomingSessions,
       pendingAssignments,
@@ -108,6 +111,7 @@ studentRouter.get('/dashboard', async (req, res, next) => {
       quizAttempts,
       attendances,
       platformSettings,
+      promoBanner,
     });
   } catch (err) {
     next(err);
@@ -423,64 +427,16 @@ studentRouter.post('/live-sessions/:sessionId/checkin', async (req, res, next) =
   }
 });
 
-studentRouter.post('/courses/:courseId/message-instructor', async (req, res, next) => {
+studentRouter.post('/promo-banners/:bannerId/dismiss', async (req, res, next) => {
   try {
+    const bannerId = req.params.bannerId.toString();
     const userId = req.user!.id;
-    const { subject, message } = req.body;
-    if (!subject || !message) return res.status(400).json({ error: 'Subject and message are required' });
-
-    const course = await prisma.course.findUnique({ where: { id: req.params.courseId.toString() } });
-    if (!course) return res.status(404).json({ error: 'Course not found' });
-
-    const student = await prisma.user.findUnique({ where: { id: userId }, include: { profile: true } });
-    const studentName = student?.profile?.displayName || student?.email || 'Student';
-
-    await dispatchNotification(prisma, {
-      userId: course.instructorId,
-      type: 'STUDENT_MESSAGE',
-      titleEn: `Message from ${studentName}: ${subject}`,
-      titleAr: `رسالة من ${studentName}: ${subject}`,
-      bodyEn: message,
-      bodyAr: message,
-      deepLink: `/instructor`,
+    await prisma.promoBannerDismissal.upsert({
+      where: { bannerId_userId: { bannerId, userId } },
+      create: { bannerId, userId },
+      update: { dismissedAt: new Date() },
     });
-
-    await prisma.auditLog.create({
-      data: {
-        actorId: userId,
-        action: 'STUDENT_MESSAGED_INSTRUCTOR',
-        entityType: 'Course',
-        entityId: course.id,
-        metadata: { subject, message, instructorId: course.instructorId },
-      },
-    });
-
-    res.status(201).json({ sent: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
-studentRouter.get('/courses/:courseId/chat', async (req, res, next) => {
-  try {
-    const messages = await getCourseLiveChat(req.params.courseId.toString());
-    res.json({ messages });
-  } catch (err) {
-    next(err);
-  }
-});
-
-studentRouter.post('/courses/:courseId/chat', async (req, res, next) => {
-  try {
-    const body = String(req.body.body || '').trim();
-    if (!body) return res.status(400).json({ error: 'Message body is required' });
-    const message = await postCourseLiveChatMessage({
-      courseId: req.params.courseId.toString(),
-      senderId: req.user!.id,
-      body,
-    });
-    if (!message) return res.status(404).json({ error: 'Course not found' });
-    res.status(201).json({ message });
+    res.json({ dismissed: true });
   } catch (err) {
     next(err);
   }

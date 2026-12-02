@@ -16,9 +16,10 @@ export type CourseCoverTheme =
 
 export interface CourseMetadata {
   coverTheme: CourseCoverTheme;
+  durationMinutes: number;
   durationHours: number;
   enrolledCount: number;
-  rating: number;
+  rating: number | null;
   reviewCount: number;
   badge?: 'BEST_SELLER' | 'POPULAR' | 'TRENDING';
 }
@@ -50,44 +51,65 @@ export function resolveCoverTheme(course: Record<string, any>): CourseCoverTheme
 }
 
 export function getCourseMetadata(course: Record<string, any>): CourseMetadata {
-  const matched = fallbackCourses.find((item) => item.slug === course.slug || item.id === course.id);
   const enrolled =
     typeof course.enrolledCount === 'number'
       ? course.enrolledCount
-      : typeof course._count?.enrollments === 'number' && course._count.enrollments > 0
-      ? course._count.enrollments
-      : matched?.enrolledCount ?? 0;
+      : typeof course._count?.enrollments === 'number'
+        ? course._count.enrollments
+        : 0;
 
-  let computedHours: number | undefined;
-  if (Array.isArray(course.sections) && course.sections.length > 0) {
+  let durationMinutes = typeof course.durationMinutes === 'number' ? course.durationMinutes : 0;
+  if (durationMinutes === 0 && Array.isArray(course.sections) && course.sections.length > 0) {
     const totalSeconds = course.sections.reduce((secSum: number, sec: Record<string, any>) => {
       const lessons = Array.isArray(sec.lessons) ? sec.lessons : [];
       return (
         secSum +
         lessons.reduce((lSum: number, l: Record<string, any>) => {
-          const secs =
-            typeof l.durationSeconds === 'number'
-              ? l.durationSeconds
-              : typeof l.durationMin === 'number'
-              ? l.durationMin * 60
-              : 1200;
+          const secs = typeof l.durationSeconds === 'number' && l.durationSeconds > 0 ? l.durationSeconds : 0;
           return lSum + secs;
         }, 0)
       );
     }, 0);
-    if (totalSeconds > 0) {
-      computedHours = Math.max(1, Math.round((totalSeconds / 3600) * 10) / 10);
-    }
+    durationMinutes = Math.round(totalSeconds / 60);
   }
+
+  const computedHours = Math.round((durationMinutes / 60) * 10) / 10;
+  const reviewCount =
+    typeof course.reviewCount === 'number'
+      ? course.reviewCount
+      : typeof course._count?.reviews === 'number'
+        ? course._count.reviews
+        : Array.isArray(course.reviews)
+          ? course.reviews.length
+          : 0;
+
+  const rating =
+    reviewCount > 0 && typeof course.rating === 'number'
+      ? course.rating
+      : reviewCount > 0 && Array.isArray(course.reviews) && course.reviews.length > 0
+        ? Math.round((course.reviews.reduce((s: number, r: any) => s + Number(r.rating || 0), 0) / course.reviews.length) * 10) / 10
+        : null;
 
   return {
     coverTheme: resolveCoverTheme(course),
-    durationHours: course.durationHours ?? matched?.durationHours ?? computedHours ?? 12,
+    durationMinutes,
+    durationHours: typeof course.durationHours === 'number' ? course.durationHours : computedHours,
     enrolledCount: enrolled,
-    rating: course.rating ?? matched?.rating ?? 4.9,
-    reviewCount: course.reviewCount ?? course._count?.reviews ?? matched?.reviewCount ?? 0,
-    badge: course.badge ?? matched?.badge,
+    rating,
+    reviewCount,
+    badge: course.badge,
   };
+}
+
+export function formatCourseDuration(minutes: number, lang: 'en' | 'ar'): string {
+  if (!minutes || minutes <= 0) {
+    return lang === 'ar' ? '0 د' : '0m';
+  }
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  if (hrs === 0) return lang === 'ar' ? `${mins} د` : `${mins}m`;
+  if (mins === 0) return lang === 'ar' ? `${hrs} س` : `${hrs}h`;
+  return lang === 'ar' ? `${hrs} س ${mins} د` : `${hrs}h ${mins}m`;
 }
 
 export function formatEnrolledCount(count: number, lang: 'en' | 'ar'): string {
@@ -395,6 +417,13 @@ export interface CourseCardProps {
   actionLabel?: string;
 }
 
+const FALLBACK_ACCENTS = ['#7657FF', '#25D9C3', '#3B82F6', '#F59E0B', '#EC4899', '#10B981', '#06B6D4', '#8B5CF6'];
+function getCourseAccent(key: string): string {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return FALLBACK_ACCENTS[h % FALLBACK_ACCENTS.length];
+}
+
 export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct, actionLabel }) => {
   const { lang, t } = usePlatform();
   const [wishlisted, setWishlisted] = useState(false);
@@ -423,13 +452,30 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct,
   const targetUrl = to || `/courses/${course.slug}`;
   const title = lang === 'ar' ? course.titleAr || course.titleEn : course.titleEn || course.titleAr;
   const categoryName = getShortCategoryLabel(course, lang);
+  const levelLabel = getLevelLabel(course.level, lang);
   const instructorName = course.instructor?.profile?.displayName || (lang === 'ar' ? 'فريق كودلي' : 'CODLY Faculty');
   const effectivePrice = course.discountPrice ?? course.price ?? 0;
   const isFree = Boolean(course.isFree) || Number(effectivePrice) === 0;
+  const accentColor = getCourseAccent(course.slug || course.id || title);
+
+  const rawTags = [
+    categoryName,
+    levelLabel,
+    ...(Array.isArray(course.tags) ? course.tags.map((x: unknown) => String(x || '').trim()) : []),
+  ].filter(Boolean);
+  const uniqueTags: string[] = [];
+  const seenTagKeys = new Set<string>();
+  for (const tag of rawTags) {
+    const key = tag.toLowerCase();
+    if (!seenTagKeys.has(key)) {
+      seenTagKeys.add(key);
+      uniqueTags.push(tag);
+    }
+  }
 
   return (
     <Link to={targetUrl} className="unified-course-card">
-      <div className="unified-course-cover">
+      <div className="unified-course-cover" style={{ position: 'relative' }}>
         {course.thumbnailUrl ? (
           <img
             src={course.thumbnailUrl}
@@ -438,7 +484,28 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct,
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         ) : (
-          <CourseThumbnailArt theme={meta.coverTheme} />
+          <>
+            <CourseThumbnailArt theme={meta.coverTheme} />
+            <div
+              style={{
+                position: 'absolute',
+                insetInline: 0,
+                bottom: 0,
+                padding: '0.45rem 0.7rem',
+                background: 'linear-gradient(180deg, transparent, rgba(6,10,24,0.88))',
+                borderBottom: `3px solid ${accentColor}`,
+                color: '#FFFFFF',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                pointerEvents: 'none',
+              }}
+            >
+              {title}
+            </div>
+          </>
         )}
 
         {badgeInfo && (
@@ -460,8 +527,9 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct,
 
       <div className="unified-course-body">
         <div className="unified-course-tags">
-          <span className="unified-course-tag">{categoryName}</span>
-          <span className="unified-course-tag">{getLevelLabel(course.level, lang)}</span>
+          {uniqueTags.map((tag) => (
+            <span key={tag} className="unified-course-tag">{tag}</span>
+          ))}
           <span className={`unified-course-tag${isFree ? ' is-free' : ''}`}>
             {isFree ? t('Free', 'مجاني') : t('Paid', 'مدفوع')}
           </span>
@@ -473,7 +541,7 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct,
         <div className="unified-course-meta">
           <span>
             <Clock size={13} />
-            {meta.durationHours} {t('hrs', 'ساعة')}
+            {formatCourseDuration(meta.durationMinutes, lang)}
           </span>
           <span>
             <Users size={13} />
@@ -495,9 +563,17 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct,
 
         <div className="unified-course-footer">
           <div className="unified-course-rating">
-            <Star size={14} fill="#F59E0B" color="#F59E0B" />
-            <strong>{meta.rating.toFixed(1)}</strong>
-            <span>({meta.reviewCount} {t('reviews', 'تقييم')})</span>
+            {meta.reviewCount > 0 && meta.rating !== null ? (
+              <>
+                <Star size={14} fill="#F59E0B" color="#F59E0B" />
+                <strong>{meta.rating.toFixed(1)}</strong>
+                <span>({meta.reviewCount} {t('reviews', 'تقييم')})</span>
+              </>
+            ) : (
+              <span className="badge badge-mint" style={{ fontSize: '0.72rem', padding: '0.18rem 0.55rem' }}>
+                {t('New', 'جديد')}
+              </span>
+            )}
           </div>
 
           {actionLabel ? (

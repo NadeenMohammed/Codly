@@ -41,7 +41,7 @@ const categoryIconMap: Record<string, React.ReactNode> = {
 };
 
 export const Navbar: React.FC = () => {
-  const { user, lang, setLang, theme, setTheme, t, logout } = usePlatform();
+  const { user, lang, setLang, theme, setTheme, t, logout, openDirectChat } = usePlatform();
 
   const resolveNotificationRoute = (n: Record<string, any>): string => {
     const raw = String(n.deepLink || '').trim();
@@ -54,6 +54,7 @@ export const Navbar: React.FC = () => {
         return '/instructor?section=grading';
       case 'NEW_QUIZ_ATTEMPT':
         return '/instructor?section=assessments';
+      case 'DIRECT_MESSAGE':
       case 'STUDENT_MESSAGE':
       case 'LIVE_CHAT_MESSAGE':
         return user?.role === 'INSTRUCTOR' || user?.role === 'TEACHING_ASSISTANT' ? '/instructor?section=students' : '/student';
@@ -317,8 +318,14 @@ export const Navbar: React.FC = () => {
                             <span className="nav-mega-popular-info">
                               <strong>{lang === 'ar' ? course.titleAr : course.titleEn}</strong>
                               <span className="nav-mega-popular-rating">
-                                <Star size={12} fill="#F59E0B" color="#F59E0B" />
-                                {meta.rating.toFixed(1)} <em>({meta.reviewCount})</em>
+                                {meta.reviewCount > 0 && meta.rating !== null ? (
+                                  <>
+                                    <Star size={12} fill="#F59E0B" color="#F59E0B" />
+                                    {meta.rating.toFixed(1)} <em>({meta.reviewCount})</em>
+                                  </>
+                                ) : (
+                                  <em>{t('New', 'جديد')}</em>
+                                )}
                               </span>
                             </span>
                           </Link>
@@ -473,7 +480,18 @@ export const Navbar: React.FC = () => {
                                 queryClient.invalidateQueries({ queryKey: ['notifications'] });
                               }
                               setNotifOpen(false);
-                              navigate(resolveNotificationRoute(n));
+                              const targetRoute = resolveNotificationRoute(n);
+                              if (n.type === 'DIRECT_MESSAGE' || targetRoute.includes('dm=')) {
+                                const qIdx = targetRoute.indexOf('?');
+                                const dmId = qIdx >= 0 ? new URLSearchParams(targetRoute.slice(qIdx)).get('dm') : null;
+                                if (dmId) {
+                                  await openDirectChat({ conversationId: dmId });
+                                  return;
+                                }
+                                await openDirectChat();
+                                return;
+                              }
+                              navigate(targetRoute);
                             }}
                             style={{
                               textAlign: 'start',

@@ -132,11 +132,22 @@ const QUICK_FEEDBACK_CHIPS = [
 ];
 
 export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initialSection }) => {
-  const { user, lang, t, showToast, updateLocalProfile } = usePlatform();
+  const { user, lang, t, showToast, updateLocalProfile, openDirectChat } = usePlatform();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
-  const section = searchParams.get('section') || initialSection || 'courses';
+  const rawSection = searchParams.get('section') || initialSection || 'courses';
+  const section = rawSection === 'chat' ? 'courses' : rawSection;
+
+  useEffect(() => {
+    if (rawSection === 'chat') {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('section', 'courses');
+        return next;
+      }, { replace: true });
+    }
+  }, [rawSection, setSearchParams]);
 
   // --- Course Creation State ---
   const [courseForm, setCourseForm] = useState({
@@ -285,21 +296,6 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
   const allSubmissionsList: Record<string, any>[] = data?.allSubmissions ?? [];
   const completedStudentsList: Record<string, any>[] = data?.completedStudents ?? [];
   const [congratsMessageMap, setCongratsMessageMap] = useState<Record<string, string>>({});
-  const [chatCourseId, setChatCourseId] = useState('');
-  const [instructorChatInput, setInstructorChatInput] = useState('');
-
-  useEffect(() => {
-    if (myCourses.length > 0 && !chatCourseId) {
-      setChatCourseId(myCourses[0].id);
-    }
-  }, [myCourses, chatCourseId]);
-
-  const instructorChatQuery = useQuery({
-    queryKey: ['course-chat', chatCourseId],
-    queryFn: async () => (await api.get(`/instructor/courses/${chatCourseId}/chat`)).data,
-    enabled: Boolean(chatCourseId) && (section === 'students' || section === 'chat'),
-    refetchInterval: 3000,
-  });
   const trendingCourses: Record<string, any>[] =
     homeData?.featuredCourses?.length > 0 ? homeData.featuredCourses.slice(0, 4) : fallbackCourses.slice(0, 4);
 
@@ -787,7 +783,6 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
               { id: 'assessments', labelEn: 'Quizzes & Materials', labelAr: 'الاختبارات والمواد' },
               { id: 'live', labelEn: 'Live & Attendance', labelAr: 'الحصص والحضور' },
               { id: 'students', labelEn: 'Students & Announcements', labelAr: 'الطلاب والإعلانات' },
-              { id: 'chat', labelEn: 'Live Chat', labelAr: 'الدردشة المباشرة' },
               { id: 'settings', labelEn: 'Profile & Settings', labelAr: 'الملف الشخصي والإعدادات' },
             ] as const
           ).map((item) => (
@@ -1076,14 +1071,20 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                         <Plus size={14} /> {t('Upload Course Image', 'رفع صورة الدورة')}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
                           style={{ display: 'none' }}
-                          onChange={(e) =>
-                            handleFileUpload(e.target.files?.[0], 5, (dataUrl) => {
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                              showToast(t('Please upload a JPG, PNG, or WebP image.', 'يرجى رفع صورة بصيغة JPG أو PNG أو WebP.'));
+                              return;
+                            }
+                            handleFileUpload(file, 3, (dataUrl) => {
                               setCourseForm((prev) => ({ ...prev, thumbnailUrl: dataUrl }));
                               showToast(t('Course image uploaded!', 'تم رفع صورة الدورة!'));
-                            })
-                          }
+                            });
+                          }}
                         />
                       </label>
                       <input
@@ -1593,20 +1594,32 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                   <Award size={16} color="#4F46E5" />
                 </div>
                 <div className="grading-kpi-val" style={{ color: '#4F46E5' }}>
-                  92.4%
+                  {data?.stats?.averageScore !== null && data?.stats?.averageScore !== undefined
+                    ? `${data.stats.averageScore}%`
+                    : t('N/A', 'لا يوجد')}
                 </div>
-                <div className="grading-kpi-sub">{t('High student mastery', 'نسبة استيعاب عالية')}</div>
+                <div className="grading-kpi-sub">
+                  {data?.stats?.totalGraded
+                    ? t(`From ${data.stats.totalGraded} graded submissions`, `من ${data.stats.totalGraded} واجب مصحح`)
+                    : t('No graded submissions yet', 'لا توجد واجبات مصححة بعد')}
+                </div>
               </div>
 
               <div className="grading-kpi-box">
                 <div className="grading-kpi-top">
-                  <span>{t('Avg Turnaround', 'سرعة التقييم')}</span>
+                  <span>{t('Avg Turnaround', 'متوسط سرعة التقييم')}</span>
                   <ZapIcon size={16} color="#0EA5E9" />
                 </div>
                 <div className="grading-kpi-val" style={{ color: '#0EA5E9' }}>
-                  1.2 {t('days', 'يوم')}
+                  {data?.stats?.avgTurnaroundHours !== null && data?.stats?.avgTurnaroundHours !== undefined
+                    ? data.stats.avgTurnaroundHours >= 24
+                      ? `${Math.round((data.stats.avgTurnaroundHours / 24) * 10) / 10} ${t('days', 'يوم')}`
+                      : `${data.stats.avgTurnaroundHours} ${t('hrs', 'ساعة')}`
+                    : t('N/A', 'لا يوجد')}
                 </div>
-                <div className="grading-kpi-sub">{t('Faster than 94% of faculty', 'أسرع من 94% من المدربين')}</div>
+                <div className="grading-kpi-sub">
+                  {t('Measured from submission to grade', 'محسوبة من وقت التسليم حتى التقييم')}
+                </div>
               </div>
             </div>
 
@@ -2458,6 +2471,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                         <th>{t('Progress', 'التقدم')}</th>
                         <th>{t('Quizzes', 'الاختبارات')}</th>
                         <th>{t('Attendance', 'الحضور')}</th>
+                        <th>{t('Action', 'إجراء')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2479,6 +2493,20 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                             </td>
                             <td>{avgQuiz}</td>
                             <td>{attCount}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() =>
+                                  openDirectChat({
+                                    participantId: enr.userId || enr.user?.id,
+                                    courseId: enr.course?.id,
+                                  })
+                                }
+                              >
+                                {t('Message', 'مراسلة')}
+                              </button>
+                            </td>
                           </tr>
                         );
                       })}
@@ -2546,181 +2574,6 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                 </button>
               </form>
             </div>
-
-            {/* Live Chat with Students */}
-            <div className="card" style={{ gridColumn: '1 / -1' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                <h2 style={{ margin: 0 }}>
-                  {t('Live Chat with Students', 'الدردشة المباشرة مع الطلاب')}{' '}
-                  <span className="badge badge-mint" style={{ fontSize: '0.72rem', verticalAlign: 'middle' }}>LIVE</span>
-                </h2>
-                <select
-                  className="select"
-                  style={{ width: 'auto', minWidth: '240px' }}
-                  value={chatCourseId}
-                  onChange={(e) => setChatCourseId(e.target.value)}
-                >
-                  {myCourses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {lang === 'ar' ? c.titleAr : c.titleEn}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div
-                style={{
-                  maxHeight: '280px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.55rem',
-                  padding: '0.85rem',
-                  borderRadius: '12px',
-                  background: 'var(--surface-2)',
-                  border: '1px solid var(--border)',
-                  marginBottom: '0.85rem',
-                }}
-              >
-                {(instructorChatQuery.data?.messages ?? []).length === 0 ? (
-                  <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.85rem' }}>
-                    {t('No live chat messages in this course yet.', 'لا توجد رسائل دردشة في هذه الدورة بعد.')}
-                  </p>
-                ) : (
-                  (instructorChatQuery.data?.messages ?? []).map((msg: any) => {
-                    const isMe = msg.user?.id === user?.id;
-                    return (
-                      <div
-                        key={msg.id}
-                        style={{
-                          alignSelf: isMe ? 'flex-end' : 'flex-start',
-                          maxWidth: '75%',
-                          padding: '0.55rem 0.8rem',
-                          borderRadius: '12px',
-                          fontSize: '0.85rem',
-                          background: isMe ? '#7657FF' : 'var(--surface)',
-                          color: isMe ? '#fff' : 'var(--text)',
-                          border: isMe ? 'none' : '1px solid var(--border)',
-                        }}
-                      >
-                        <div style={{ fontSize: '0.72rem', opacity: 0.8, fontWeight: 700, marginBottom: '0.2rem' }}>
-                          {msg.user?.profile?.displayName || msg.user?.email} · {new Date(msg.createdAt).toLocaleTimeString()}
-                        </div>
-                        <div>{msg.body}</div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!chatCourseId || !instructorChatInput.trim()) return;
-                  await api.post(`/instructor/courses/${chatCourseId}/chat`, { body: instructorChatInput.trim() });
-                  setInstructorChatInput('');
-                  queryClient.invalidateQueries({ queryKey: ['course-chat', chatCourseId] });
-                }}
-                style={{ display: 'flex', gap: '0.6rem' }}
-              >
-                <input
-                  className="input"
-                  placeholder={t('Reply to students in real-time...', 'اكتب ردك للطلاب مباشرة...')}
-                  value={instructorChatInput}
-                  onChange={(e) => setInstructorChatInput(e.target.value)}
-                />
-                <button type="submit" className="btn btn-primary">
-                  {t('Send', 'إرسال')}
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* TAB: DEDICATED LIVE CHAT */}
-        {section === 'chat' && (
-          <div className="card" style={{ maxWidth: '920px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ margin: 0 }}>
-                {t('Live Chat with Students', 'الدردشة المباشرة مع الطلاب')}{' '}
-                <span className="badge badge-mint" style={{ fontSize: '0.72rem', verticalAlign: 'middle' }}>LIVE</span>
-              </h2>
-              <select
-                className="select"
-                style={{ width: 'auto', minWidth: '240px' }}
-                value={chatCourseId}
-                onChange={(e) => setChatCourseId(e.target.value)}
-              >
-                {myCourses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {lang === 'ar' ? c.titleAr : c.titleEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div
-              style={{
-                minHeight: '280px',
-                maxHeight: '380px',
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.55rem',
-                padding: '0.9rem',
-                borderRadius: '12px',
-                background: 'var(--surface-2)',
-                border: '1px solid var(--border)',
-                marginBottom: '0.85rem',
-              }}
-            >
-              {(instructorChatQuery.data?.messages ?? []).length === 0 ? (
-                <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>
-                  {t('No live chat messages in this course yet. Send a welcome message to your students!', 'لا توجد رسائل دردشة في هذه الدورة بعد. أرسل رسالة ترحيب لطلابك!')}
-                </p>
-              ) : (
-                (instructorChatQuery.data?.messages ?? []).map((msg: any) => {
-                  const isMe = msg.user?.id === user?.id;
-                  return (
-                    <div
-                      key={msg.id}
-                      style={{
-                        alignSelf: isMe ? 'flex-end' : 'flex-start',
-                        maxWidth: '75%',
-                        padding: '0.6rem 0.85rem',
-                        borderRadius: '12px',
-                        fontSize: '0.86rem',
-                        background: isMe ? '#7657FF' : 'var(--surface)',
-                        color: isMe ? '#fff' : 'var(--text)',
-                        border: isMe ? 'none' : '1px solid var(--border)',
-                      }}
-                    >
-                      <div style={{ fontSize: '0.72rem', opacity: 0.8, fontWeight: 700, marginBottom: '0.2rem' }}>
-                        {msg.user?.profile?.displayName || msg.user?.email} · {new Date(msg.createdAt).toLocaleTimeString()}
-                      </div>
-                      <div>{msg.body}</div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!chatCourseId || !instructorChatInput.trim()) return;
-                await api.post(`/instructor/courses/${chatCourseId}/chat`, { body: instructorChatInput.trim() });
-                setInstructorChatInput('');
-                queryClient.invalidateQueries({ queryKey: ['course-chat', chatCourseId] });
-              }}
-              style={{ display: 'flex', gap: '0.6rem' }}
-            >
-              <input
-                className="input"
-                placeholder={t('Reply to students in real-time...', 'اكتب ردك للطلاب مباشرة...')}
-                value={instructorChatInput}
-                onChange={(e) => setInstructorChatInput(e.target.value)}
-              />
-              <button type="submit" className="btn btn-primary">
-                {t('Send', 'إرسال')}
-              </button>
-            </form>
           </div>
         )}
 

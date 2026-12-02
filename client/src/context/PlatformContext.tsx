@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { io, Socket } from 'socket.io-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 
@@ -77,6 +77,17 @@ interface PlatformContextValue {
   updateLocalProfile: (patch: Partial<NonNullable<PlatformUser['profile']>>) => void;
   logout: () => void;
   refreshUser: () => Promise<void>;
+  chatOpen: boolean;
+  chatMinimized: boolean;
+  activeChatId: string | null;
+  chatSoundEnabled: boolean;
+  typingConversations: Record<string, boolean>;
+  setChatOpen: (open: boolean) => void;
+  setChatMinimized: (min: boolean) => void;
+  setActiveChatId: (id: string | null) => void;
+  setChatSoundEnabled: (enabled: boolean) => void;
+  openDirectChat: (opts?: { participantId?: string; courseId?: string; subject?: string; conversationId?: string }) => Promise<string | null>;
+  emitTyping: (conversationId: string, isTyping: boolean) => void;
 }
 
 const DEMO_USER_STORAGE_KEY = 'codly_demo_user';
@@ -123,7 +134,50 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [lang, setLangState] = useState<'en' | 'ar'>('en');
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
+  const [activeChatId, setActiveChatIdState] = useState<string | null>(() => {
+    try { return sessionStorage.getItem('codly_last_dm_id'); } catch { return null; }
+  });
+  const [chatSoundEnabled, setChatSoundEnabledState] = useState<boolean>(() => {
+    try { return localStorage.getItem('codly_dm_sound') !== '0'; } catch { return true; }
+  });
+  const [typingConversations, setTypingConversations] = useState<Record<string, boolean>>({});
+  const socketRef = useRef<Socket | null>(null);
+  const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const queryClient = useQueryClient();
+
+  const setActiveChatId = (id: string | null) => {
+    setActiveChatIdState(id);
+    try {
+      if (id) sessionStorage.setItem('codly_last_dm_id', id);
+      else sessionStorage.removeItem('codly_last_dm_id');
+    } catch {}
+  };
+
+  const setChatSoundEnabled = (enabled: boolean) => {
+    setChatSoundEnabledState(enabled);
+    try { localStorage.setItem('codly_dm_sound', enabled ? '1' : '0'); } catch {}
+  };
+
+  const playNotificationChime = () => {
+    if (!chatSoundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, ctx.currentTime);
+      gain.gain.setValueAtTime(0.05, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.19);
+    } catch {}
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -189,11 +243,38 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       transports: ['websocket'],
       ...(token ? { auth: { token } } : {}),
     });
+    socketRef.current = socket;
 
     if (user && token) {
       socket.on('notification:new', (notif) => {
         showToast(lang === 'ar' ? notif.titleAr : notif.titleEn);
-        queryClient.invalidateQueries();
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      });
+
+      socket.on('dm:message', (payload: { conversationId: string; message: any }) => {
+        queryClient.invalidateQueries({ queryKey: ['dm-conversations'] });
+        queryClient.invalidateQueries({ queryKey: ['dm-unread-count'] });
+        queryClient.invalidateQueries({ queryKey: ['dm-messages', payload.conversationId] });
+        if (payload.message?.senderId !== user.id) {
+          playNotificationChime();
+        }
+      });
+
+      socket.on('dm:read', (payload: { conversationId: string }) => {
+        queryClient.invalidateQueries({ queryKey: ['dm-messages', payload.conversationId] });
+        queryClient.invalidateQueries({ queryKey: ['dm-conversations'] });
+        queryClient.invalidateQueries({ queryKey: ['dm-unread-count'] });
+      });
+
+      socket.on('dm:typing', (payload: { conversationId: string; isTyping: boolean }) => {
+        const cid = payload.conversationId;
+        if (typingTimersRef.current[cid]) clearTimeout(typingTimersRef.current[cid]);
+        setTypingConversations((prev) => ({ ...prev, [cid]: Boolean(payload.isTyping) }));
+        if (payload.isTyping) {
+          typingTimersRef.current[cid] = setTimeout(() => {
+            setTypingConversations((prev) => ({ ...prev, [cid]: false }));
+          }, 3000);
+        }
       });
     }
 
@@ -210,11 +291,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       queryClient.invalidateQueries({ queryKey: ['admin-accounts'] });
     });
 
-    socket.on('chat:message', () => {
-      queryClient.invalidateQueries({ queryKey: ['course-chat'] });
-    });
-
     return () => {
+      socketRef.current = null;
       socket.disconnect();
     };
   }, [user, lang, queryClient]);
@@ -302,8 +380,75 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     sessionStorage.removeItem('codly_refresh_token');
     sessionStorage.removeItem('codly_demo_role');
     sessionStorage.removeItem(DEMO_USER_STORAGE_KEY);
+    setChatOpen(false);
+    setChatMinimized(false);
+    setActiveChatId(null);
     setUser(null);
     queryClient.clear();
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const dmId = params.get('dm');
+      if (dmId) {
+        setActiveChatId(dmId);
+        setChatOpen(true);
+        setChatMinimized(false);
+        params.delete('dm');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {}
+  }, [user?.id]);
+
+  const openDirectChat = async (opts?: {
+    conversationId?: string;
+    participantId?: string;
+    courseId?: string;
+    subject?: string;
+  }): Promise<string | null> => {
+    if (!user) return null;
+    if (opts?.conversationId) {
+      setActiveChatId(opts.conversationId);
+      setChatOpen(true);
+      setChatMinimized(false);
+      return opts.conversationId;
+    }
+    if (opts?.participantId) {
+      try {
+        const { data } = await api.post('/messages/conversations', {
+          participantId: opts.participantId,
+          courseId: opts.courseId,
+          subject: opts.subject,
+        });
+        const cid = data?.conversation?.id || null;
+        if (cid) {
+          setActiveChatId(cid);
+          setChatOpen(true);
+          setChatMinimized(false);
+          queryClient.invalidateQueries({ queryKey: ['dm-conversations'] });
+        }
+        return cid;
+      } catch (err: any) {
+        showToast(
+          err?.response?.data?.message ||
+            t('Unable to open conversation', 'تعذر فتح المحادثة')
+        );
+        return null;
+      }
+    }
+    setChatOpen(true);
+    setChatMinimized(false);
+    return activeChatId;
+  };
+
+  const emitTyping = (conversationId: string, isTyping: boolean) => {
+    if (socketRef.current && conversationId) {
+      socketRef.current.emit('dm:typing', { conversationId, isTyping });
+    }
   };
 
   return (
@@ -323,6 +468,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateLocalProfile,
         logout,
         refreshUser,
+        chatOpen,
+        chatMinimized,
+        activeChatId,
+        chatSoundEnabled,
+        typingConversations,
+        setChatOpen,
+        setChatMinimized,
+        setActiveChatId,
+        setChatSoundEnabled,
+        openDirectChat,
+        emitTyping,
       }}
     >
       {children}

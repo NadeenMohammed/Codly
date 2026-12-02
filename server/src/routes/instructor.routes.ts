@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { requireAuth, requireCourseAccess, requireRoles } from '../middleware/rbac.middleware.js';
 import { dispatchNotification, emitGlobal } from '../services/realtime.service.js';
-import { getCourseLiveChat, issueTypedCertificate, postCourseLiveChatMessage } from '../services/lms.service.js';
+import { issueTypedCertificate } from '../services/lms.service.js';
+import { computeCourseRating, computeGradingStats, deduplicateTags, enrichCourseWithStats } from '../services/stats.service.js';
 
 export const instructorRouter = Router();
 instructorRouter.use(requireAuth, requireRoles('INSTRUCTOR', 'TEACHING_ASSISTANT', 'ADMIN'));
@@ -21,6 +22,7 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         include: {
           category: true,
           instructor: { include: { profile: true } },
+          reviews: { where: { isVisible: true }, select: { rating: true, isVisible: true } },
           sections: {
             include: { lessons: { include: { resources: true }, orderBy: { position: 'asc' } } },
             orderBy: { position: 'asc' },
@@ -136,10 +138,8 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
 
     const totalEnrollments = courses.reduce((sum, c) => sum + c._count.enrollments, 0);
     const totalRevenue = courses.reduce((sum, c) => sum + Number(c.price) * c._count.enrollments * 0.7, 0);
-    const avgRating =
-      reviews.length > 0
-        ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10
-        : 4.9;
+    const { rating: avgRating, reviewCount: totalReviews } = computeCourseRating(reviews);
+    const gradingStats = computeGradingStats(gradedSubmissions);
 
     res.json({
       stats: {
@@ -147,15 +147,18 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         totalStudents: totalEnrollments,
         totalRevenue: Math.round(totalRevenue * 100) / 100,
         avgRating,
+        totalReviews,
         pendingSubmissionsCount: pendingSubmissions.length,
-        totalGraded: gradedSubmissions.length,
+        totalGraded: gradingStats.gradedCount,
+        averageScore: gradingStats.averageScore,
+        avgTurnaroundHours: gradingStats.avgTurnaroundHours,
         quizzesCount: quizzes.length,
         assignmentsCount: assignments.length,
         liveSessionsCount: liveSessions.length,
         quizAttemptsCount: quizAttempts.length,
         completedStudentsCount: completedStudents.length,
       },
-      courses,
+      courses: courses.map((c) => enrichCourseWithStats(c)),
       pendingSubmissions,
       gradedSubmissions,
       liveSessions,
@@ -187,6 +190,7 @@ instructorRouter.post('/courses', requireRoles('INSTRUCTOR', 'ADMIN'), async (re
       isFree = false,
       objectivesEn = [],
       objectivesAr = [],
+      tags = [],
       thumbnailUrl,
       coursePdfs = [],
       sections = [],
@@ -304,6 +308,7 @@ instructorRouter.post('/courses', requireRoles('INSTRUCTOR', 'ADMIN'), async (re
         isFree: freeFlag,
         objectivesEn: cleanObjectivesEn,
         objectivesAr: cleanObjectivesAr.length > 0 ? cleanObjectivesAr : cleanObjectivesEn,
+        tags: deduplicateTags(tags),
         status: 'PENDING_APPROVAL',
         sections: {
           create: normalizedSections,
@@ -365,6 +370,7 @@ instructorRouter.patch('/courses/:courseId', requireCourseAccess, async (req, re
       thumbnailUrl,
       objectivesEn,
       objectivesAr,
+      tags,
       coursePdfs,
       sections,
     } = req.body;
@@ -396,6 +402,7 @@ instructorRouter.patch('/courses/:courseId', requireCourseAccess, async (req, re
         ...(thumbnailUrl !== undefined ? { thumbnailUrl: thumbnailUrl ? String(thumbnailUrl) : null } : {}),
         ...(Array.isArray(objectivesEn) ? { objectivesEn } : {}),
         ...(Array.isArray(objectivesAr) ? { objectivesAr } : {}),
+        ...(Array.isArray(tags) ? { tags: deduplicateTags(tags) } : {}),
       },
     });
 
@@ -838,31 +845,6 @@ instructorRouter.post('/courses/:courseId/congratulate', requireCourseAccess, as
     });
 
     res.status(201).json({ certificate, congratulated: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
-instructorRouter.get('/courses/:courseId/chat', requireCourseAccess, async (req, res, next) => {
-  try {
-    const messages = await getCourseLiveChat(req.params.courseId.toString());
-    res.json({ messages });
-  } catch (err) {
-    next(err);
-  }
-});
-
-instructorRouter.post('/courses/:courseId/chat', requireCourseAccess, async (req, res, next) => {
-  try {
-    const body = String(req.body.body || '').trim();
-    if (!body) return res.status(400).json({ error: 'Message body is required' });
-    const message = await postCourseLiveChatMessage({
-      courseId: req.params.courseId.toString(),
-      senderId: req.user!.id,
-      body,
-    });
-    if (!message) return res.status(404).json({ error: 'Course not found' });
-    res.status(201).json({ message });
   } catch (err) {
     next(err);
   }

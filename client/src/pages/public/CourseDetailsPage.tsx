@@ -902,15 +902,21 @@ export const CourseDetailsPage: React.FC = () => {
 
             <div className="cd-hero-stats">
               <span className="cd-hero-rating">
-                <Star size={15} fill="#F59E0B" color="#F59E0B" />
-                <strong>{meta.rating.toFixed(1)}</strong>
-                <em>({meta.reviewCount} {t('reviews', 'تقييم')})</em>
+                {meta.reviewCount > 0 && meta.rating !== null ? (
+                  <>
+                    <Star size={15} fill="#F59E0B" color="#F59E0B" />
+                    <strong>{meta.rating.toFixed(1)}</strong>
+                    <em>({meta.reviewCount} {t('reviews', 'تقييم')})</em>
+                  </>
+                ) : (
+                  <span className="badge badge-mint">{t('New', 'جديد')}</span>
+                )}
               </span>
               <span>
                 <Users size={15} /> {formatEnrolledCount(meta.enrolledCount, lang)} {t('students enrolled', 'طالب مسجل')}
               </span>
               <span>
-                <Clock size={15} /> {meta.durationHours} {t('hours total', 'ساعة تدريبية')}
+                <Clock size={15} /> {meta.durationMinutes > 0 ? `${Math.floor(meta.durationMinutes / 60)}h ${meta.durationMinutes % 60}m` : '0m'}
               </span>
               <span>
                 <Globe size={15} /> {t('English & Arabic', 'العربية والإنجليزية')}
@@ -1141,9 +1147,11 @@ export const CourseDetailsPage: React.FC = () => {
                   {lang === 'ar' ? instructorInfo.roleAr : instructorInfo.roleEn}
                 </div>
                 <div className="cd-instructor-metrics">
-                  <span><Star size={14} fill="#F59E0B" color="#F59E0B" /> {meta.rating.toFixed(1)} {t('Instructor Rating', 'تقييم المدرب')}</span>
-                  <span><Users size={14} /> {formatEnrolledCount(meta.enrolledCount + 640, lang)} {t('Learners', 'متعلم')}</span>
-                  <span><BookOpen size={14} /> 2 {t('Courses', 'دورات')}</span>
+                  <span>
+                    <Star size={14} fill="#F59E0B" color="#F59E0B" />{' '}
+                    {meta.reviewCount > 0 && meta.rating !== null ? meta.rating.toFixed(1) : t('New', 'جديد')} {t('Course Rating', 'تقييم الدورة')}
+                  </span>
+                  <span><Users size={14} /> {formatEnrolledCount(meta.enrolledCount, lang)} {t('Enrolled', 'مسجل')}</span>
                 </div>
                 <p>{lang === 'ar' ? instructorInfo.bioAr : instructorInfo.bioEn}</p>
               </div>
@@ -1155,12 +1163,14 @@ export const CourseDetailsPage: React.FC = () => {
             <h2 className="cd-card-title">{t('Learner Reviews', 'تقييمات المتعلمين')}</h2>
             <div className="cd-reviews-summary">
               <div className="cd-rating-big">
-                <strong>{meta.rating.toFixed(1)}</strong>
-                <div className="cd-stars-row">
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <Star key={s} size={15} fill="#F59E0B" color="#F59E0B" />
-                  ))}
-                </div>
+                <strong>{meta.reviewCount > 0 && meta.rating !== null ? meta.rating.toFixed(1) : t('New', 'جديد')}</strong>
+                {meta.reviewCount > 0 && (
+                  <div className="cd-stars-row">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star key={s} size={15} fill="#F59E0B" color="#F59E0B" />
+                    ))}
+                  </div>
+                )}
                 <span>{meta.reviewCount} {t('verified ratings', 'تقييم موثق')}</span>
               </div>
 

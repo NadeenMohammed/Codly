@@ -510,10 +510,23 @@ print("Pipeline ready -> Validation Accuracy: 94.8%")`,
               <div>
                 <div className="home-v2-proof-stars">
                   <Star size={14} fill="#F59E0B" color="#F59E0B" />
-                  <strong>4.9 / 5</strong>
-                  <span>{t('average learner rating', 'متوسط تقييم المتعلمين')}</span>
+                  <strong>
+                    {data?.stats?.avgRating !== null && data?.stats?.avgRating !== undefined && (data?.stats?.totalReviews ?? 0) > 0
+                      ? `${data.stats.avgRating} / 5`
+                      : t('Verified Curriculum', 'مناهج معتمدة')}
+                  </strong>
+                  <span>
+                    {(data?.stats?.totalReviews ?? 0) > 0
+                      ? `(${data.stats.totalReviews} ${t('reviews', 'تقييم')})`
+                      : t('Hands-on Projects & Labs', 'مشاريع ومختبرات تطبيقية')}
+                  </span>
                 </div>
-                <p>{t('Trusted by 8,500+ students, parents & engineering teams', 'موثوق من أكثر من 8,500 طالب وولي أمر وفريق تقني')}</p>
+                <p>
+                  {t(
+                    `${data?.stats?.publishedCourses ?? allCatalogCourses.length} published courses · ${data?.stats?.activeLearners ?? 0} active enrolled learners`,
+                    `${data?.stats?.publishedCourses ?? allCatalogCourses.length} دورة منشورة · ${data?.stats?.activeLearners ?? 0} متعلم مسجل نشط`
+                  )}
+                </p>
               </div>
             </div>
           </div>
@@ -617,20 +630,20 @@ print("Pipeline ready -> Validation Accuracy: 94.8%")`,
         <div className="courses-container">
           <div className="home-v2-stats-row">
             <div className="home-v2-stat-item">
-              <strong>8,500+</strong>
-              <span>{t('Active Learners Worldwide', 'متعلم نشط حول العالم')}</span>
+              <strong>{data?.stats?.activeLearners ?? 0}</strong>
+              <span>{t('Active Enrolled Learners', 'متعلم مسجل نشط')}</span>
             </div>
             <div className="home-v2-stat-item">
-              <strong>94%</strong>
-              <span>{t('Project Completion Rate', 'نسبة إتمام المشاريع')}</span>
+              <strong>{data?.stats?.completionRate ?? 0}%</strong>
+              <span>{t('Average Course Progress', 'متوسط تقدم الدورات')}</span>
             </div>
             <div className="home-v2-stat-item">
-              <strong>50+</strong>
-              <span>{t('Interactive Labs & Capstones', 'مختبر ومشروع تطبيقي')}</span>
+              <strong>{data?.stats?.codingLabsCount ?? 0}</strong>
+              <span>{t('Published Coding Labs', 'مختبرات برمجية منشورة')}</span>
             </div>
             <div className="home-v2-stat-item">
-              <strong>7 Portals</strong>
-              <span>{t('Student, Parent, Instructor & Admin', 'طالب، ولي أمر، مدرب وإدارة')}</span>
+              <strong>{data?.stats?.publishedCourses ?? allCatalogCourses.length}</strong>
+              <span>{t('Published Courses', 'دورة منشورة')}</span>
             </div>
           </div>
 

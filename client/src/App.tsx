@@ -24,6 +24,7 @@ import { AdminDashboardPage } from './pages/dashboards/AdminDashboardPage';
 import { ParentDashboardPage, SupportDashboardPage } from './pages/dashboards/ParentSupportPortals';
 import { LegalCompliancePage } from './pages/public/LegalCompliancePage';
 import { AiAssistantWidget } from './components/common/AiAssistantWidget';
+import { DirectChatWidget } from './components/common/DirectChatWidget';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = usePlatform();
@@ -187,6 +188,7 @@ export default function App() {
         </Routes>
       </main>
       <Footer />
+      <DirectChatWidget />
       <AiAssistantWidget />
     </div>
     </AppErrorBoundary>

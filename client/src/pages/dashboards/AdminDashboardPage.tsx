@@ -327,6 +327,22 @@ export const AdminDashboardPage: React.FC = () => {
   const [catForm, setCatForm] = useState({ nameEn: '', nameAr: '', description: '' });
   const [waForm, setWaForm] = useState({ target: 'ALL_STUDENTS', messageEn: '', messageAr: '' });
   const [settingsDraft, setSettingsDraft] = useState<Record<string, any> | null>(null);
+  const [promoForm, setPromoForm] = useState({
+    messageEn: '',
+    messageAr: '',
+    startsAt: new Date().toISOString().slice(0, 16),
+    endsAt: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+    promoPrice: '',
+    currency: 'USD',
+    destinationUrl: '/courses',
+  });
+
+  const promoBannersQuery = useQuery({
+    queryKey: ['admin-promo-banners'],
+    queryFn: async () => (await api.get('/admin/promo-banners')).data,
+    enabled: !isDemoSession && tab === 'cms',
+    retry: false,
+  });
 
   // Local interactive demo state (used seamlessly when DB is offline / demo session)
   const [demoCourses, setDemoCourses] = useState<Record<string, any>[]>(INITIAL_DEMO_COURSES);
@@ -1312,6 +1328,95 @@ export const AdminDashboardPage: React.FC = () => {
                   <Link to="/blog" className="btn btn-outline adm-btn-xs">{t('View', 'عرض')}</Link>
                 </div>
               ))}
+            </div>
+          </div>
+
+          <div className="card" style={{ gridColumn: '1 / -1' }}>
+            <h3 style={{ marginTop: 0 }}>
+              <Tag size={18} style={{ verticalAlign: 'middle' }} /> {t('Promotional Banners Manager', 'إدارة البنرات الترويجية')}
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await api.post('/admin/promo-banners', {
+                    messageEn: promoForm.messageEn,
+                    messageAr: promoForm.messageAr || promoForm.messageEn,
+                    startsAt: new Date(promoForm.startsAt).toISOString(),
+                    endsAt: new Date(promoForm.endsAt).toISOString(),
+                    promoPrice: promoForm.promoPrice ? Number(promoForm.promoPrice) : null,
+                    currency: promoForm.currency || 'USD',
+                    destinationUrl: promoForm.destinationUrl || null,
+                    isEnabled: true,
+                    isDismissible: true,
+                  });
+                  setPromoForm((p) => ({ ...p, messageEn: '', messageAr: '', promoPrice: '' }));
+                  queryClient.invalidateQueries({ queryKey: ['admin-promo-banners'] });
+                  queryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
+                  showToast(t('Promotional banner saved!', 'تم حفظ البنر الترويجي بنجاح!'));
+                } catch (err: any) {
+                  showToast(err?.response?.data?.error || t('Failed to save promo banner', 'تعذر حفظ البنر الترويجي'));
+                }
+              }}
+              style={{ display: 'grid', gap: '0.75rem', marginBottom: '1.25rem' }}
+            >
+              <div className="grid-2">
+                <input className="input" required placeholder={t('Promo Message (EN)', 'نص العرض (إنجليزي)')} value={promoForm.messageEn} onChange={(e) => setPromoForm({ ...promoForm, messageEn: e.target.value })} />
+                <input className="input" required placeholder={t('Promo Message (AR)', 'نص العرض (عربي)')} value={promoForm.messageAr} onChange={(e) => setPromoForm({ ...promoForm, messageAr: e.target.value })} />
+              </div>
+              <div className="grid-3">
+                <input className="input" type="datetime-local" required value={promoForm.startsAt} onChange={(e) => setPromoForm({ ...promoForm, startsAt: e.target.value })} />
+                <input className="input" type="datetime-local" required value={promoForm.endsAt} onChange={(e) => setPromoForm({ ...promoForm, endsAt: e.target.value })} />
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <input className="input" type="number" min="0" step="0.01" placeholder={t('Price (optional)', 'السعر (اختياري)')} value={promoForm.promoPrice} onChange={(e) => setPromoForm({ ...promoForm, promoPrice: e.target.value })} />
+                  <input className="input" style={{ maxWidth: '80px' }} placeholder="USD" value={promoForm.currency} onChange={(e) => setPromoForm({ ...promoForm, currency: e.target.value })} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <input className="input" placeholder={t('Optional link (e.g. /courses)', 'رابط اختياري (مثل /courses)')} value={promoForm.destinationUrl} onChange={(e) => setPromoForm({ ...promoForm, destinationUrl: e.target.value })} />
+                <button type="submit" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }}>{t('Publish Banner', 'نشر البنر')}</button>
+              </div>
+            </form>
+
+            <div className="adm-cms-list">
+              {(promoBannersQuery.data?.banners ?? []).length === 0 ? (
+                <p style={{ color: 'var(--muted)', margin: 0 }}>{t('No promotional banners configured. Student portal hides the banner automatically.', 'لا توجد بنرات ترويجية نشطة؛ يتم إخفاء الشريط تلقائياً.')}</p>
+              ) : (
+                (promoBannersQuery.data?.banners ?? []).map((b: any) => (
+                  <div key={b.id} className="adm-cms-row">
+                    <div>
+                      <strong>{lang === 'ar' ? b.messageAr : b.messageEn}</strong>
+                      <small>
+                        {new Date(b.startsAt).toLocaleDateString()} → {new Date(b.endsAt).toLocaleDateString()}
+                        {b.promoPrice !== null ? ` · ${b.currency} ${b.promoPrice}` : ''}
+                      </small>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                      <button
+                        type="button"
+                        className={`badge ${b.isEnabled ? 'badge-mint' : 'badge-red'}`}
+                        style={{ border: 0, cursor: 'pointer' }}
+                        onClick={async () => {
+                          await api.patch(`/admin/promo-banners/${b.id}`, { isEnabled: !b.isEnabled });
+                          queryClient.invalidateQueries({ queryKey: ['admin-promo-banners'] });
+                        }}
+                      >
+                        {b.isEnabled ? t('ACTIVE', 'نشط') : t('PAUSED', 'متوقف')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger adm-btn-xs"
+                        onClick={async () => {
+                          await api.delete(`/admin/promo-banners/${b.id}`);
+                          queryClient.invalidateQueries({ queryKey: ['admin-promo-banners'] });
+                        }}
+                      >
+                        {t('Delete', 'حذف')}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

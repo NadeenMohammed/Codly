@@ -681,7 +681,7 @@ export const CoursesCatalogPage: React.FC = () => {
 
       switch (sortBy) {
         case 'rating':
-          return metaB.rating - metaA.rating || metaB.reviewCount - metaA.reviewCount;
+          return (metaB.rating ?? 0) - (metaA.rating ?? 0) || metaB.reviewCount - metaA.reviewCount;
         case 'price-asc':
           return priceA - priceB;
         case 'price-desc':

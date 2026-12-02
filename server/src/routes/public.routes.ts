@@ -1,12 +1,18 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
+import {
+  computeCourseRating,
+  computePublicPlatformStats,
+  enrichCourseWithStats,
+  getActivePromoBanner,
+} from '../services/stats.service.js';
 
 export const publicRouter = Router();
 
 publicRouter.get('/home', async (_req, res, next) => {
   try {
-    const [publishedCourses, rawCategories, learningPaths, instructors, blogPosts, studentCount, courseCount] =
+    const [publishedCoursesRaw, rawCategories, learningPaths, instructorsRaw, blogPosts, stats, promoBanner] =
       await Promise.all([
         prisma.course.findMany({
           where: { status: 'PUBLISHED' },
@@ -14,7 +20,7 @@ publicRouter.get('/home', async (_req, res, next) => {
           include: {
             category: true,
             instructor: { include: { profile: true, instructorProfile: true } },
-            reviews: { select: { rating: true } },
+            reviews: { where: { isVisible: true }, select: { rating: true, isVisible: true } },
             sections: { include: { lessons: { select: { durationSeconds: true } } } },
             _count: { select: { enrollments: true, reviews: true, sections: true } },
           },
@@ -49,8 +55,18 @@ publicRouter.get('/home', async (_req, res, next) => {
         }),
         prisma.user.findMany({
           where: { role: 'INSTRUCTOR', status: 'ACTIVE', approvalStatus: 'APPROVED' },
-          take: 4,
-          include: { profile: true, instructorProfile: true, _count: { select: { coursesCreated: true } } },
+          take: 8,
+          include: {
+            profile: true,
+            instructorProfile: true,
+            coursesCreated: {
+              where: { status: 'PUBLISHED' },
+              include: {
+                reviews: { where: { isVisible: true }, select: { rating: true, isVisible: true } },
+                _count: { select: { enrollments: true } },
+              },
+            },
+          },
         }),
         prisma.blogPost.findMany({
           where: { isPublished: true },
@@ -58,9 +74,27 @@ publicRouter.get('/home', async (_req, res, next) => {
           orderBy: { publishedAt: 'desc' },
           include: { author: { include: { profile: true } } },
         }),
-        prisma.user.count({ where: { role: 'STUDENT', status: 'ACTIVE', approvalStatus: 'APPROVED' } }),
-        prisma.course.count({ where: { status: 'PUBLISHED' } }),
+        computePublicPlatformStats(),
+        getActivePromoBanner(),
       ]);
+
+    const publishedCourses = publishedCoursesRaw.map((c) => enrichCourseWithStats(c));
+
+    const instructors = instructorsRaw.map((inst) => {
+      const allReviews = inst.coursesCreated.flatMap((c) => c.reviews);
+      const { rating: avgRating, reviewCount: totalReviews } = computeCourseRating(allReviews);
+      const totalLearners = inst.coursesCreated.reduce((s, c) => s + c._count.enrollments, 0);
+      return {
+        ...inst,
+        stats: {
+          publishedCourses: inst.coursesCreated.length,
+          totalLearners,
+          totalReviews,
+          avgRating,
+        },
+        _count: { coursesCreated: inst.coursesCreated.length },
+      };
+    });
 
     const categories = rawCategories.map((cat) => ({
       ...cat,
@@ -75,12 +109,8 @@ publicRouter.get('/home', async (_req, res, next) => {
       learningPaths,
       instructors,
       blogPosts,
-      stats: {
-        students: studentCount + 14820,
-        courses: courseCount,
-        completionRate: 94.2,
-        countries: 48,
-      },
+      stats,
+      promoBanner,
     });
   } catch (err) {
     next(err);
@@ -110,7 +140,7 @@ publicRouter.get('/courses', async (req, res, next) => {
         include: {
           category: true,
           instructor: { include: { profile: true, instructorProfile: true } },
-          reviews: { select: { rating: true } },
+          reviews: { where: { isVisible: true }, select: { rating: true, isVisible: true } },
           sections: { include: { lessons: { select: { durationSeconds: true } } } },
           _count: { select: { enrollments: true, sections: true, reviews: true } },
         },
@@ -118,7 +148,7 @@ publicRouter.get('/courses', async (req, res, next) => {
       }),
       prisma.category.findMany({ orderBy: { nameEn: 'asc' } }),
     ]);
-    res.json({ courses, categories });
+    res.json({ courses: courses.map((c) => enrichCourseWithStats(c)), categories });
   } catch (err) {
     next(err);
   }
@@ -153,11 +183,11 @@ publicRouter.get('/courses/:slug', async (req, res, next) => {
           include: { user: { include: { profile: true } } },
           orderBy: { createdAt: 'desc' },
         },
-        _count: { select: { enrollments: true } },
+        _count: { select: { enrollments: true, reviews: true } },
       },
     });
     if (!course) return res.status(404).json({ error: 'Course not found' });
-    res.json({ course });
+    res.json({ course: enrichCourseWithStats(course) });
   } catch (err) {
     next(err);
   }
@@ -246,6 +276,15 @@ publicRouter.get('/settings', async (_req, res, next) => {
       update: {},
     });
     res.json({ settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+publicRouter.get('/promo-banner', async (_req, res, next) => {
+  try {
+    const banner = await getActivePromoBanner();
+    res.json({ banner });
   } catch (err) {
     next(err);
   }

@@ -146,7 +146,7 @@ export const fallbackCourses: FallbackCourse[] = [
     badge: 'POPULAR',
     coverTheme: 'python',
     category: fallbackCategories[1],
-    instructor: { profile: { displayName: 'Nadia Mansour' } },
+    instructor: { profile: { displayName: 'Omar Khaled' } },
     _count: { enrollments: 1520 },
   },
   {
@@ -168,7 +168,7 @@ export const fallbackCourses: FallbackCourse[] = [
     badge: 'TRENDING',
     coverTheme: 'ml',
     category: fallbackCategories[1],
-    instructor: { profile: { displayName: 'Dr. Tarek Hassan' } },
+    instructor: { profile: { displayName: 'Omar Khaled' } },
     _count: { enrollments: 850 },
   },
   {
@@ -188,7 +188,7 @@ export const fallbackCourses: FallbackCourse[] = [
     reviewCount: 76,
     coverTheme: 'cloud',
     category: fallbackCategories[5],
-    instructor: { profile: { displayName: 'Karim Adel' } },
+    instructor: { profile: { displayName: 'Omar Khaled' } },
     _count: { enrollments: 760 },
   },
   {
@@ -209,7 +209,7 @@ export const fallbackCourses: FallbackCourse[] = [
     badge: 'POPULAR',
     coverTheme: 'kids',
     category: fallbackCategories[2],
-    instructor: { profile: { displayName: 'Salma Youssef' } },
+    instructor: { profile: { displayName: 'Omar Khaled' } },
     _count: { enrollments: 980 },
   },
   {
@@ -229,7 +229,7 @@ export const fallbackCourses: FallbackCourse[] = [
     reviewCount: 68,
     coverTheme: 'cyber',
     category: fallbackCategories[4],
-    instructor: { profile: { displayName: 'Youssef Nabil' } },
+    instructor: { profile: { displayName: 'Omar Khaled' } },
     _count: { enrollments: 620 },
   },
   {
@@ -249,7 +249,7 @@ export const fallbackCourses: FallbackCourse[] = [
     reviewCount: 82,
     coverTheme: 'design',
     category: fallbackCategories[6],
-    instructor: { profile: { displayName: 'Laila Samir' } },
+    instructor: { profile: { displayName: 'Omar Khaled' } },
     _count: { enrollments: 910 },
   },
   {

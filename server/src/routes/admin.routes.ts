@@ -879,3 +879,86 @@ adminRouter.post('/whatsapp/broadcast', async (req, res, next) => {
     next(err);
   }
 });
+
+const promoBannerSchema = z.object({
+  messageEn: z.string().trim().min(3),
+  messageAr: z.string().trim().min(3),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+  promoPrice: z.number().nonnegative().nullable().optional(),
+  currency: z.string().trim().min(1).max(10).default('USD'),
+  destinationUrl: z.string().trim().nullable().optional(),
+  isEnabled: z.boolean().default(true),
+  isDismissible: z.boolean().default(true),
+});
+
+adminRouter.get('/promo-banners', async (_req, res, next) => {
+  try {
+    const banners = await prisma.promoBanner.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ banners });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/promo-banners', async (req, res, next) => {
+  try {
+    const parsed = promoBannerSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
+    const start = new Date(parsed.data.startsAt);
+    const end = new Date(parsed.data.endsAt);
+    if (end <= start) return res.status(400).json({ error: 'End datetime must be after start datetime' });
+
+    const banner = await prisma.promoBanner.create({
+      data: {
+        messageEn: parsed.data.messageEn,
+        messageAr: parsed.data.messageAr,
+        startsAt: start,
+        endsAt: end,
+        promoPrice: parsed.data.promoPrice ?? null,
+        currency: parsed.data.currency,
+        destinationUrl: parsed.data.destinationUrl || null,
+        isEnabled: parsed.data.isEnabled,
+        isDismissible: parsed.data.isDismissible,
+      },
+    });
+    res.status(201).json({ banner });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/promo-banners/:bannerId', async (req, res, next) => {
+  try {
+    const bannerId = req.params.bannerId.toString();
+    const { messageEn, messageAr, startsAt, endsAt, promoPrice, currency, destinationUrl, isEnabled, isDismissible } = req.body;
+    const banner = await prisma.promoBanner.update({
+      where: { id: bannerId },
+      data: {
+        ...(messageEn !== undefined ? { messageEn: String(messageEn) } : {}),
+        ...(messageAr !== undefined ? { messageAr: String(messageAr) } : {}),
+        ...(startsAt !== undefined ? { startsAt: new Date(startsAt) } : {}),
+        ...(endsAt !== undefined ? { endsAt: new Date(endsAt) } : {}),
+        ...(promoPrice !== undefined ? { promoPrice: promoPrice === null ? null : Number(promoPrice) } : {}),
+        ...(currency !== undefined ? { currency: String(currency) } : {}),
+        ...(destinationUrl !== undefined ? { destinationUrl: destinationUrl ? String(destinationUrl) : null } : {}),
+        ...(typeof isEnabled === 'boolean' ? { isEnabled } : {}),
+        ...(typeof isDismissible === 'boolean' ? { isDismissible } : {}),
+      },
+    });
+    res.json({ banner });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.delete('/promo-banners/:bannerId', async (req, res, next) => {
+  try {
+    await prisma.promoBanner.delete({ where: { id: req.params.bannerId.toString() } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});

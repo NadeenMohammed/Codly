@@ -187,11 +187,22 @@ const CourseCarouselRail: React.FC<CourseCarouselRailProps> = ({
 };
 
 export const StudentDashboardPage: React.FC = () => {
-  const { user, lang, t, showToast, refreshUser, updateLocalProfile } = usePlatform();
+  const { user, lang, t, showToast, refreshUser, updateLocalProfile, openDirectChat } = usePlatform();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
-  const section = searchParams.get('section') || 'home';
+  const rawSection = searchParams.get('section') || 'home';
+  const section = rawSection === 'chat' ? 'home' : rawSection;
+
+  useEffect(() => {
+    if (rawSection === 'chat') {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('section');
+        return next;
+      }, { replace: true });
+    }
+  }, [rawSection, setSearchParams]);
   const isDemoSession = sessionStorage.getItem('codly_access_token') === 'codly-demo-access-token';
 
   const [promoDismissed, setPromoDismissed] = useState(false);
@@ -267,21 +278,6 @@ export const StudentDashboardPage: React.FC = () => {
   const gradedSubmissions: Record<string, any>[] = data?.gradedSubmissions ?? [];
   const quizAttempts: Record<string, any>[] = data?.quizAttempts ?? [];
   const attendances: Record<string, any>[] = data?.attendances ?? [];
-  const [studentChatCourseId, setStudentChatCourseId] = useState('');
-  const [studentChatInput, setStudentChatInput] = useState('');
-
-  useEffect(() => {
-    if (enrollments.length > 0 && !studentChatCourseId) {
-      setStudentChatCourseId(enrollments[0].course?.id || enrollments[0].courseId || '');
-    }
-  }, [enrollments, studentChatCourseId]);
-
-  const studentPortalChatQuery = useQuery({
-    queryKey: ['course-chat', studentChatCourseId],
-    queryFn: async () => (await api.get(`/student/courses/${studentChatCourseId}/chat`)).data,
-    enabled: Boolean(studentChatCourseId) && section === 'chat' && !isDemoSession,
-    refetchInterval: 3000,
-  });
 
   const wishlistedCourses = useMemo(
     () => fallbackCourses.filter((c) => wishlistKeys.includes(c.slug) || wishlistKeys.includes(c.id)),
@@ -349,8 +345,6 @@ export const StudentDashboardPage: React.FC = () => {
                 ? t('My Certificates', 'شهاداتي المعتمدة')
                 : activeSubTab === 'notifications'
                 ? t('Notifications', 'الإشعارات')
-                : activeSubTab === 'chat'
-                ? t('Live Chat with Instructors', 'الدردشة المباشرة مع المدرسين')
                 : t('Account & Profile Settings', 'إعدادات الحساب والملف الشخصي')}
             </h1>
 
@@ -361,7 +355,6 @@ export const StudentDashboardPage: React.FC = () => {
                   { id: 'wishlist', labelEn: `Wishlist (${wishlistedCourses.length})`, labelAr: `المفضلة (${wishlistedCourses.length})`, icon: <Heart size={15} /> },
                   { id: 'grades', labelEn: 'Grades & Attendance', labelAr: 'الدرجات والحضور', icon: <FileText size={15} /> },
                   { id: 'certificates', labelEn: 'Certificates', labelAr: 'الشهادات', icon: <Award size={15} /> },
-                  { id: 'chat', labelEn: 'Live Chat', labelAr: 'الدردشة المباشرة', icon: <MessageSquare size={15} /> },
                   { id: 'notifications', labelEn: 'Notifications', labelAr: 'الإشعارات', icon: <Bell size={15} /> },
                   { id: 'settings', labelEn: 'Account settings', labelAr: 'إعدادات الحساب', icon: <Settings size={15} /> },
                 ] as const
@@ -548,109 +541,6 @@ export const StudentDashboardPage: React.FC = () => {
               </div>
             ))}
 
-          {activeSubTab === 'chat' && (
-            <div className="card" style={{ maxWidth: '880px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                <h3 style={{ margin: 0 }}>
-                  {t('Live Chat with Course Instructor', 'الدردشة المباشرة مع مدرس الدورة')}{' '}
-                  <span className="badge badge-mint" style={{ fontSize: '0.7rem', verticalAlign: 'middle' }}>LIVE</span>
-                </h3>
-                {enrollments.length > 0 && (
-                  <select
-                    className="select"
-                    style={{ width: 'auto', minWidth: '240px' }}
-                    value={studentChatCourseId}
-                    onChange={(e) => setStudentChatCourseId(e.target.value)}
-                  >
-                    {enrollments.map((enr: any) => {
-                      const c = enr.course;
-                      if (!c) return null;
-                      return (
-                        <option key={c.id} value={c.id}>
-                          {lang === 'ar' ? c.titleAr : c.titleEn}
-                        </option>
-                      );
-                    })}
-                  </select>
-                )}
-              </div>
-              {enrollments.length === 0 ? (
-                <p style={{ color: 'var(--muted)' }}>
-                  {t('Enroll in a course first to start a live chat with its instructor.', 'سجل في أي دورة أولاً لبدء الدردشة المباشرة مع المدرس.')}
-                </p>
-              ) : (
-                <>
-                  <div
-                    style={{
-                      minHeight: '260px',
-                      maxHeight: '360px',
-                      overflowY: 'auto',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.55rem',
-                      padding: '0.9rem',
-                      borderRadius: '12px',
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--border)',
-                      marginBottom: '0.85rem',
-                    }}
-                  >
-                    {(studentPortalChatQuery.data?.messages ?? []).length === 0 ? (
-                      <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.86rem' }}>
-                        {t('No messages yet. Ask your instructor anything!', 'لا توجد رسائل بعد. اسأل مدرسك أي سؤال!')}
-                      </p>
-                    ) : (
-                      (studentPortalChatQuery.data?.messages ?? []).map((msg: any) => {
-                        const isMe = msg.user?.id === user?.id;
-                        const isInst = msg.user?.role === 'INSTRUCTOR';
-                        return (
-                          <div
-                            key={msg.id}
-                            style={{
-                              alignSelf: isMe ? 'flex-end' : 'flex-start',
-                              maxWidth: '75%',
-                              padding: '0.55rem 0.8rem',
-                              borderRadius: '12px',
-                              fontSize: '0.85rem',
-                              background: isMe ? '#7657FF' : isInst ? 'rgba(37,217,195,0.16)' : 'var(--surface)',
-                              color: isMe ? '#fff' : 'var(--text)',
-                              border: isMe ? 'none' : '1px solid var(--border)',
-                            }}
-                          >
-                            <div style={{ fontSize: '0.72rem', opacity: 0.85, fontWeight: 700, marginBottom: '0.18rem' }}>
-                              {msg.user?.profile?.displayName || msg.user?.email} {isInst ? `(${t('Instructor', 'المدرب')})` : ''} · {new Date(msg.createdAt).toLocaleTimeString()}
-                            </div>
-                            <div>{msg.body}</div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!studentChatCourseId || !studentChatInput.trim()) return;
-                      await api.post(`/student/courses/${studentChatCourseId}/chat`, { body: studentChatInput.trim() });
-                      setStudentChatInput('');
-                      queryClient.invalidateQueries({ queryKey: ['course-chat', studentChatCourseId] });
-                    }}
-                    style={{ display: 'flex', gap: '0.6rem' }}
-                  >
-                    <input
-                      className="input"
-                      placeholder={t('Write a message to your instructor...', 'اكتب رسالتك للمدرس...')}
-                      value={studentChatInput}
-                      onChange={(e) => setStudentChatInput(e.target.value)}
-                    />
-                    <button type="submit" className="btn btn-primary">
-                      <Send size={14} /> {t('Send', 'إرسال')}
-                    </button>
-                  </form>
-                </>
-              )}
-            </div>
-          )}
-
           {activeSubTab === 'notifications' && (
             <div className="card" style={{ maxWidth: '820px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -738,25 +628,58 @@ export const StudentDashboardPage: React.FC = () => {
   // Default Student Home — Udemy-style Full-Width Learning Experience (NO Sidebar Dashboard!)
   return (
     <div className="learner-page">
-      {/* 0. Dismissible Top Promo Banner matching Udemy Reference Screenshot #1 */}
-      {!promoDismissed && (
-        <aside className="learner-promo-bar" aria-label="Special offer banner">
-          <div className="learner-promo-text">
-            {t(
-              'Ends in 8h 39m 32s. Last hours of Cyber Monday. Courses from E£299.99. Ends tonight.',
-              'ينتهي العرض خلال 8 ساعات و39 دقيقة. عروض الجمعة الإلكترونية. تبدأ الدورات من 299.99 ج.م. ينتهي الليلة.'
+      {/* 0. Admin-managed Active Promo Banner (hidden if none active or dismissed) */}
+      {(() => {
+        const promo = data?.promoBanner;
+        if (!promo || promoDismissed) return null;
+        const endMs = new Date(promo.endsAt).getTime();
+        const nowMs = Date.now();
+        if (!Number.isFinite(endMs) || endMs < nowMs) return null;
+        const dismissedLocal = localStorage.getItem(`codly_promo_dismissed_${promo.id}`) === '1';
+        if (dismissedLocal) return null;
+
+        const diffHours = Math.max(0, Math.floor((endMs - nowMs) / 3600000));
+        const diffMins = Math.max(0, Math.floor(((endMs - nowMs) % 3600000) / 60000));
+        const msg = lang === 'ar' ? promo.messageAr : promo.messageEn;
+        const priceLabel =
+          promo.promoPrice !== null && promo.promoPrice !== undefined
+            ? ` · ${promo.currency || 'USD'} ${promo.promoPrice}`
+            : '';
+
+        return (
+          <aside className="learner-promo-bar" aria-label={t('Promotional banner', 'إعلان ترويجي')}>
+            <div className="learner-promo-text">
+              {promo.destinationUrl ? (
+                <Link to={promo.destinationUrl} style={{ color: 'inherit', textDecoration: 'underline' }}>
+                  {msg}{priceLabel}
+                </Link>
+              ) : (
+                <span>{msg}{priceLabel}</span>
+              )}
+              {' '}
+              <span style={{ opacity: 0.85, fontSize: '0.85em' }}>
+                ({t(`Ends in ${diffHours}h ${diffMins}m`, `ينتهي خلال ${diffHours} س ${diffMins} د`)})
+              </span>
+            </div>
+            {promo.isDismissible && (
+              <button
+                type="button"
+                className="learner-promo-close"
+                onClick={() => {
+                  setPromoDismissed(true);
+                  try { localStorage.setItem(`codly_promo_dismissed_${promo.id}`, '1'); } catch {}
+                  if (!isDemoSession) {
+                    api.post(`/student/promo-banners/${promo.id}/dismiss`).catch(() => {});
+                  }
+                }}
+                aria-label={t('Dismiss promo banner', 'إغلاق الإعلان')}
+              >
+                <X size={16} />
+              </button>
             )}
-          </div>
-          <button
-            type="button"
-            className="learner-promo-close"
-            onClick={() => setPromoDismissed(true)}
-            aria-label={t('Dismiss promo banner', 'إغلاق الإعلان')}
-          >
-            <X size={16} />
-          </button>
-        </aside>
-      )}
+          </aside>
+        );
+      })()}
 
       {/* 1. Secondary Category Strip directly beneath Navbar */}
       <nav className="learner-cat-strip" aria-label={t('Course categories', 'تصنيفات الدورات')}>
@@ -800,9 +723,9 @@ export const StudentDashboardPage: React.FC = () => {
                 type="button"
                 className="btn btn-outline lp-btn-sm"
                 style={{ marginInlineStart: '0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-                onClick={() => setSection('chat')}
+                onClick={() => openDirectChat()}
               >
-                <MessageSquare size={14} /> {t('Live Chat with Instructor', 'الدردشة مع المدرس')}
+                <MessageSquare size={14} /> {t('Messages', 'الرسائل')}
               </button>
             </div>
           </div>
@@ -972,7 +895,7 @@ export const StudentDashboardPage: React.FC = () => {
 
 export const CoursePlayerPage: React.FC = () => {
   const { slug } = useParams();
-  const { lang, t, showToast, user } = usePlatform();
+  const { lang, t, showToast, user, openDirectChat } = usePlatform();
   const queryClient = useQueryClient();
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState(
@@ -984,20 +907,10 @@ export const CoursePlayerPage: React.FC = () => {
   const [noteText, setNoteText] = useState('');
   const [assignmentLink, setAssignmentLink] = useState('');
   const [quizAnswers, setQuizAnswers] = useState<Record<string, { optionId?: string }>>({});
-  const [contactSubject, setContactSubject] = useState('');
-  const [contactMessage, setContactMessage] = useState('');
-  const [chatInput, setChatInput] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['course-player', slug],
     queryFn: async () => (await api.get(`/student/learn/${slug}`)).data,
-  });
-
-  const liveChatQuery = useQuery({
-    queryKey: ['course-chat', data?.course?.id],
-    queryFn: async () => (await api.get(`/student/courses/${data.course.id}/chat`)).data,
-    enabled: Boolean(data?.course?.id),
-    refetchInterval: 4000,
   });
 
   const completeLessonMutation = useMutation({
@@ -1488,116 +1401,31 @@ export const CoursePlayerPage: React.FC = () => {
             </div>
           )}
 
-          {/* Live Chat with Instructor */}
-          <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
-            <h4 style={{ margin: '0 0 0.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>{t('Live Chat with Instructor', 'الدردشة المباشرة مع المدرس')}</span>
-              <span className="badge badge-mint" style={{ fontSize: '0.68rem' }}>LIVE</span>
-            </h4>
-            <div
-              style={{
-                maxHeight: '220px',
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.45rem',
-                padding: '0.6rem',
-                borderRadius: '10px',
-                background: 'var(--surface-2)',
-                border: '1px solid var(--border)',
-                marginBottom: '0.6rem',
-              }}
-            >
-              {(liveChatQuery.data?.messages ?? []).length === 0 ? (
-                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--muted)' }}>
-                  {t('Start a live conversation with your instructor...', 'ابدأ محادثة مباشرة مع مدرس الدورة...')}
-                </p>
-              ) : (
-                (liveChatQuery.data?.messages ?? []).map((msg: any) => {
-                  const isMe = msg.user?.id === user?.id;
-                  const isInst = msg.user?.role === 'INSTRUCTOR' || msg.user?.id === course?.instructorId;
-                  return (
-                    <div
-                      key={msg.id}
-                      style={{
-                        alignSelf: isMe ? 'flex-end' : 'flex-start',
-                        maxWidth: '88%',
-                        padding: '0.45rem 0.65rem',
-                        borderRadius: '10px',
-                        fontSize: '0.8rem',
-                        background: isMe ? '#7657FF' : isInst ? 'rgba(37,217,195,0.16)' : 'var(--surface)',
-                        color: isMe ? '#fff' : 'var(--text)',
-                        border: isMe ? 'none' : '1px solid var(--border)',
-                      }}
-                    >
-                      <div style={{ fontSize: '0.7rem', opacity: 0.85, fontWeight: 700, marginBottom: '0.15rem' }}>
-                        {msg.user?.profile?.displayName || msg.user?.email} {isInst ? `(${t('Instructor', 'المدرب')})` : ''}
-                      </div>
-                      <div>{msg.body}</div>
-                    </div>
-                  );
-                })
-              )}
+          {/* Private Direct Message with Instructor */}
+          {course?.instructorId && (
+            <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+              <h4 style={{ margin: '0 0 0.5rem' }}>{t('Instructor Support', 'التواصل مع المدرس')}</h4>
+              <p style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', color: 'var(--muted)' }}>
+                {t(
+                  'Have a question about this course? Start a private 1-on-1 chat with your instructor.',
+                  'هل لديك سؤال حول هذه الدورة؟ ابدأ محادثة خاصة مباشرة مع مدرس الدورة.'
+                )}
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary lp-btn-sm"
+                style={{ width: '100%', display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: '0.4rem' }}
+                onClick={() =>
+                  openDirectChat({
+                    participantId: course.instructorId,
+                    courseId: course.id,
+                  })
+                }
+              >
+                <MessageSquare size={14} /> {t('Message Instructor', 'مراسلة المدرس')}
+              </button>
             </div>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!course?.id || !chatInput.trim()) return;
-                await api.post(`/student/courses/${course.id}/chat`, { body: chatInput.trim() });
-                setChatInput('');
-                queryClient.invalidateQueries({ queryKey: ['course-chat', course.id] });
-              }}
-              style={{ display: 'flex', gap: '0.45rem' }}
-            >
-              <input
-                className="input"
-                placeholder={t('Type a message...', 'اكتب رسالتك المباشرة...')}
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-              />
-              <button type="submit" className="btn btn-primary lp-btn-sm">
-                <Send size={13} />
-              </button>
-            </form>
-          </div>
-
-          {/* Contact Instructor */}
-          <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
-            <h4 style={{ margin: '0 0 0.6rem' }}>{t('Direct Support Ticket to Instructor', 'رسالة رسمية للمدرس')}</h4>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!course?.id || !contactSubject.trim() || !contactMessage.trim()) return;
-                await api.post(`/student/courses/${course.id}/message-instructor`, {
-                  subject: contactSubject,
-                  message: contactMessage,
-                });
-                setContactSubject('');
-                setContactMessage('');
-                showToast(t('Message sent to instructor!', 'تم إرسال رسالتك إلى المدرس!'));
-              }}
-              style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
-            >
-              <input
-                className="input"
-                required
-                placeholder={t('Question subject...', 'عنوان الرسالة...')}
-                value={contactSubject}
-                onChange={(e) => setContactSubject(e.target.value)}
-              />
-              <textarea
-                className="textarea"
-                rows={2}
-                required
-                placeholder={t('Ask your instructor...', 'اكتب سؤالك للمدرس...')}
-                value={contactMessage}
-                onChange={(e) => setContactMessage(e.target.value)}
-              />
-              <button type="submit" className="btn btn-outline lp-btn-sm">
-                <Send size={13} /> {t('Send Message', 'إرسال للمدرس')}
-              </button>
-            </form>
-          </div>
+          )}
         </div>
       </div>
     </div>
