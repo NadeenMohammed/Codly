@@ -404,6 +404,24 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {}
   }, [user?.id]);
 
+  // Keep user online presence updated (works on both Socket.IO and serverless Vercel)
+  useEffect(() => {
+    const rawToken = sessionStorage.getItem('codly_access_token');
+    if (!user?.id || !rawToken || rawToken === 'codly-demo-access-token') return;
+    const sendBeat = () => {
+      if (document.visibilityState === 'visible') {
+        api.post('/messages/heartbeat').catch(() => {});
+      }
+    };
+    sendBeat();
+    const timer = setInterval(sendBeat, 30000);
+    document.addEventListener('visibilitychange', sendBeat);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', sendBeat);
+    };
+  }, [user?.id]);
+
   const openDirectChat = async (opts?: {
     conversationId?: string;
     participantId?: string;

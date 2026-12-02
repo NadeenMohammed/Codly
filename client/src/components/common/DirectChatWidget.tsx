@@ -46,6 +46,20 @@ type DmMessage = {
   };
 };
 
+type DmContact = {
+  id: string;
+  email: string;
+  role: string;
+  isOnline?: boolean;
+  profile?: {
+    displayName?: string;
+    fullName?: string;
+    avatarUrl?: string;
+  } | null;
+  courseId: string;
+  course: { id: string; titleEn: string; titleAr: string };
+};
+
 type DmConversation = {
   id: string;
   instructorId: string;
@@ -119,6 +133,7 @@ export const DirectChatWidget: React.FC = () => {
     setChatMinimized,
     setActiveChatId,
     setChatSoundEnabled,
+    openDirectChat,
     emitTyping,
   } = usePlatform();
 
@@ -148,15 +163,20 @@ export const DirectChatWidget: React.FC = () => {
     refetchInterval: 30000,
   });
 
-  // Conversation list query
-  const { data: convData, isLoading: convLoading } = useQuery<{ conversations: DmConversation[] }>({
+  // Conversation list & eligible contacts query
+  const { data: convData, isLoading: convLoading } = useQuery<{
+    conversations: DmConversation[];
+    contacts?: DmContact[];
+  }>({
     queryKey: ['dm-conversations', searchTerm],
     queryFn: async () =>
       (await api.get('/messages/conversations', { params: searchTerm ? { q: searchTerm } : undefined })).data,
     enabled: Boolean(user && isAllowedRole && chatOpen),
+    refetchInterval: chatOpen ? 10000 : false,
   });
 
   const conversations = convData?.conversations ?? [];
+  const contacts = convData?.contacts ?? [];
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeChatId) || null,
     [conversations, activeChatId]
@@ -172,6 +192,7 @@ export const DirectChatWidget: React.FC = () => {
     queryFn: async () =>
       (await api.get(`/messages/conversations/${activeChatId}/messages`, { params: { limit: 30 } })).data,
     enabled: Boolean(user && isAllowedRole && chatOpen && !chatMinimized && activeChatId),
+    refetchInterval: chatOpen && !chatMinimized && activeChatId ? 8000 : false,
   });
 
   useEffect(() => {
@@ -559,148 +580,261 @@ export const DirectChatWidget: React.FC = () => {
                   <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted)' }}>
                     <Loader2 size={20} className="spin" />
                   </div>
-                ) : conversations.length === 0 ? (
+                ) : conversations.length === 0 && contacts.length === 0 ? (
                   <div style={{ padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--muted)', fontSize: '0.88rem' }}>
-                    {t('No messages yet', 'لا توجد رسائل بعد')}
+                    {searchTerm.trim()
+                      ? t('No matching students or instructors found', 'لم يتم العثور على طلاب أو مدرسين مطابقين')
+                      : t('No messages yet', 'لا توجد رسائل بعد')}
                   </div>
                 ) : (
-                  conversations.map((conv) => {
-                    const peerName = conv.peer?.profile?.displayName || conv.peer?.profile?.fullName || conv.peer?.email;
-                    const courseTitle = conv.course ? (lang === 'ar' ? conv.course.titleAr : conv.course.titleEn) : null;
-                    return (
-                      <button
-                        key={conv.id}
-                        type="button"
-                        onClick={() => setActiveChatId(conv.id)}
-                        style={{
-                          width: '100%',
-                          textAlign: 'start',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.65rem',
-                          padding: '0.65rem 0.7rem',
-                          borderRadius: '12px',
-                          border: 'none',
-                          background: conv.unreadCount > 0 ? 'rgba(118, 87, 255, 0.08)' : 'transparent',
-                          color: 'var(--text)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div style={{ position: 'relative', flexShrink: 0 }}>
-                          {conv.peer?.profile?.avatarUrl ? (
-                            <img
-                              src={conv.peer.profile.avatarUrl}
-                              alt={peerName}
-                              style={{ width: '40px', height: '40px', borderRadius: '999px', objectFit: 'cover' }}
-                            />
-                          ) : (
-                            <div
-                              style={{
-                                width: '40px',
-                                height: '40px',
-                                borderRadius: '999px',
-                                background: 'var(--brand)',
-                                color: '#fff',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: '0.82rem',
-                                fontWeight: 700,
-                              }}
-                            >
-                              {getInitials(conv.peer?.profile?.displayName || conv.peer?.profile?.fullName, conv.peer?.email)}
-                            </div>
-                          )}
-                          <span
-                            style={{
-                              position: 'absolute',
-                              bottom: 0,
-                              insetInlineEnd: 0,
-                              width: '10px',
-                              height: '10px',
-                              borderRadius: '999px',
-                              background: conv.peer?.isOnline ? '#22C55E' : '#94A3B8',
-                              border: '2px solid var(--surface)',
-                            }}
-                          />
-                        </div>
-
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
-                            <span
-                              style={{
-                                fontWeight: conv.unreadCount > 0 ? 800 : 600,
-                                fontSize: '0.88rem',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {peerName}
-                            </span>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--muted)', flexShrink: 0 }}>
-                              {formatRelativeTime(conv.lastMessageAt, lang)}
-                            </span>
-                          </div>
-                          {courseTitle && (
-                            <div
-                              style={{
-                                fontSize: '0.72rem',
-                                color: 'var(--muted)',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {courseTitle}
-                            </div>
-                          )}
-                          <div
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: '0.4rem',
-                              marginTop: '0.12rem',
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: '0.78rem',
-                                color: conv.unreadCount > 0 ? 'var(--text)' : 'var(--muted)',
-                                fontWeight: conv.unreadCount > 0 ? 600 : 400,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {conv.lastMessage?.body || t('No messages yet', 'لا توجد رسائل بعد')}
-                            </span>
-                            {conv.unreadCount > 0 && (
-                              <span
+                  <>
+                    {conversations.map((conv) => {
+                      const peerName = conv.peer?.profile?.displayName || conv.peer?.profile?.fullName || conv.peer?.email;
+                      const courseTitle = conv.course ? (lang === 'ar' ? conv.course.titleAr : conv.course.titleEn) : null;
+                      return (
+                        <button
+                          key={conv.id}
+                          type="button"
+                          onClick={() => setActiveChatId(conv.id)}
+                          style={{
+                            width: '100%',
+                            textAlign: 'start',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.65rem',
+                            padding: '0.65rem 0.7rem',
+                            borderRadius: '12px',
+                            border: 'none',
+                            background: conv.unreadCount > 0 ? 'rgba(118, 87, 255, 0.08)' : 'transparent',
+                            color: 'var(--text)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div style={{ position: 'relative', flexShrink: 0 }}>
+                            {conv.peer?.profile?.avatarUrl ? (
+                              <img
+                                src={conv.peer.profile.avatarUrl}
+                                alt={peerName}
+                                style={{ width: '40px', height: '40px', borderRadius: '999px', objectFit: 'cover' }}
+                              />
+                            ) : (
+                              <div
                                 style={{
-                                  minWidth: '18px',
-                                  height: '18px',
-                                  padding: '0 5px',
+                                  width: '40px',
+                                  height: '40px',
                                   borderRadius: '999px',
-                                  background: '#7657FF',
+                                  background: 'var(--brand)',
                                   color: '#fff',
-                                  fontSize: '0.7rem',
-                                  fontWeight: 700,
-                                  display: 'inline-flex',
+                                  display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  flexShrink: 0,
+                                  fontSize: '0.82rem',
+                                  fontWeight: 700,
                                 }}
                               >
-                                {conv.unreadCount}
-                              </span>
+                                {getInitials(conv.peer?.profile?.displayName || conv.peer?.profile?.fullName, conv.peer?.email)}
+                              </div>
                             )}
+                            <span
+                              style={{
+                                position: 'absolute',
+                                bottom: 0,
+                                insetInlineEnd: 0,
+                                width: '10px',
+                                height: '10px',
+                                borderRadius: '999px',
+                                background: conv.peer?.isOnline ? '#22C55E' : '#94A3B8',
+                                border: '2px solid var(--surface)',
+                              }}
+                            />
                           </div>
+
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                              <span
+                                style={{
+                                  fontWeight: conv.unreadCount > 0 ? 800 : 600,
+                                  fontSize: '0.88rem',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {peerName}
+                              </span>
+                              <span style={{ fontSize: '0.72rem', color: 'var(--muted)', flexShrink: 0 }}>
+                                {formatRelativeTime(conv.lastMessageAt, lang)}
+                              </span>
+                            </div>
+                            {courseTitle && (
+                              <div
+                                style={{
+                                  fontSize: '0.72rem',
+                                  color: 'var(--muted)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {courseTitle}
+                              </div>
+                            )}
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '0.4rem',
+                                marginTop: '0.12rem',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: '0.78rem',
+                                  color: conv.unreadCount > 0 ? 'var(--text)' : 'var(--muted)',
+                                  fontWeight: conv.unreadCount > 0 ? 600 : 400,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {conv.lastMessage?.body || t('No messages yet', 'لا توجد رسائل بعد')}
+                              </span>
+                              {conv.unreadCount > 0 && (
+                                <span
+                                  style={{
+                                    minWidth: '18px',
+                                    height: '18px',
+                                    padding: '0 5px',
+                                    borderRadius: '999px',
+                                    background: '#7657FF',
+                                    color: '#fff',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {conv.unreadCount}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {contacts.length > 0 && (
+                      <div style={{ marginTop: conversations.length > 0 ? '0.6rem' : 0 }}>
+                        <div
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            color: 'var(--muted)',
+                            textTransform: 'uppercase',
+                            padding: '0.35rem 0.65rem',
+                          }}
+                        >
+                          {t('Available Contacts', 'جهات الاتصال المتاحة')}
                         </div>
-                      </button>
-                    );
-                  })
+                        {contacts.map((contact) => {
+                          const contactName =
+                            contact.profile?.displayName || contact.profile?.fullName || contact.email;
+                          const courseTitle = lang === 'ar' ? contact.course?.titleAr : contact.course?.titleEn;
+                          return (
+                            <button
+                              key={contact.id}
+                              type="button"
+                              onClick={() =>
+                                openDirectChat({
+                                  participantId: contact.id,
+                                  courseId: contact.courseId,
+                                })
+                              }
+                              style={{
+                                width: '100%',
+                                textAlign: 'start',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.65rem',
+                                padding: '0.58rem 0.7rem',
+                                borderRadius: '12px',
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'var(--text)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ position: 'relative', flexShrink: 0 }}>
+                                {contact.profile?.avatarUrl ? (
+                                  <img
+                                    src={contact.profile.avatarUrl}
+                                    alt={contactName}
+                                    style={{ width: '36px', height: '36px', borderRadius: '999px', objectFit: 'cover' }}
+                                  />
+                                ) : (
+                                  <div
+                                    style={{
+                                      width: '36px',
+                                      height: '36px',
+                                      borderRadius: '999px',
+                                      background: 'rgba(118,87,255,0.18)',
+                                      color: 'var(--brand)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontSize: '0.78rem',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    {getInitials(contact.profile?.displayName || contact.profile?.fullName, contact.email)}
+                                  </div>
+                                )}
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    bottom: 0,
+                                    insetInlineEnd: 0,
+                                    width: '9px',
+                                    height: '9px',
+                                    borderRadius: '999px',
+                                    background: contact.isOnline ? '#22C55E' : '#94A3B8',
+                                    border: '2px solid var(--surface)',
+                                  }}
+                                />
+                              </div>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div
+                                  style={{
+                                    fontWeight: 600,
+                                    fontSize: '0.86rem',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {contactName}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: '0.72rem',
+                                    color: 'var(--muted)',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {courseTitle || t('Start private chat', 'بدء محادثة خاصة')}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>

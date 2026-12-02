@@ -14,6 +14,20 @@ import {
 export const messagesRouter = Router();
 messagesRouter.use(requireAuth);
 
+const ONLINE_TTL_MS = 90 * 1000;
+
+function computePeerOnline(peer: { id: string; lastSeenAt?: Date | null }): boolean {
+  if (isUserOnline(peer.id)) return true;
+  if (!peer.lastSeenAt) return false;
+  return Date.now() - new Date(peer.lastSeenAt).getTime() <= ONLINE_TTL_MS;
+}
+
+function touchUserPresence(userId: string) {
+  prisma.user
+    .update({ where: { id: userId }, data: { lastSeenAt: new Date() } })
+    .catch(() => {});
+}
+
 const sendMessageLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
@@ -23,18 +37,33 @@ const sendMessageLimiter = rateLimit({
   message: { error: 'Too many messages sent. Please wait a moment.' },
 });
 
+messagesRouter.post('/heartbeat', async (req, res, next) => {
+  try {
+    const now = new Date();
+    await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { lastSeenAt: now },
+    });
+    res.json({ ok: true, lastSeenAt: now.toISOString() });
+  } catch (err) {
+    next(err);
+  }
+});
+
 messagesRouter.get('/conversations', async (req, res, next) => {
   try {
     const userId = req.user!.id;
+    const role = req.user!.role;
     const q = String(req.query.q || '').trim().toLowerCase();
+    touchUserPresence(userId);
 
     const conversations = await prisma.directConversation.findMany({
       where: {
         OR: [{ instructorId: userId }, { studentId: userId }],
       },
       include: {
-        instructor: { select: { id: true, email: true, role: true, profile: true } },
-        student: { select: { id: true, email: true, role: true, profile: true } },
+        instructor: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
+        student: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
         course: { select: { id: true, slug: true, titleEn: true, titleAr: true } },
         messages: {
           orderBy: { createdAt: 'desc' },
@@ -56,8 +85,10 @@ messagesRouter.get('/conversations', async (req, res, next) => {
     });
     const unreadMap = new Map(unreadGroups.map((g) => [g.conversationId, g._count.id]));
 
+    const existingPeerIds = new Set<string>();
     let items = conversations.map((conv) => {
       const peer = conv.instructorId === userId ? conv.student : conv.instructor;
+      existingPeerIds.add(peer.id);
       const lastMsg = conv.messages[0] || null;
       return {
         id: conv.id,
@@ -70,7 +101,7 @@ messagesRouter.get('/conversations', async (req, res, next) => {
         createdAt: conv.createdAt,
         peer: {
           ...peer,
-          isOnline: isUserOnline(peer.id),
+          isOnline: computePeerOnline(peer),
         },
         lastMessage: lastMsg,
         unreadCount: unreadMap.get(conv.id) ?? 0,
@@ -81,11 +112,95 @@ messagesRouter.get('/conversations', async (req, res, next) => {
       items = items.filter((item) => {
         const name = (item.peer.profile?.displayName || `${item.peer.profile?.firstName || ''} ${item.peer.profile?.lastName || ''}`).toLowerCase();
         const email = item.peer.email.toLowerCase();
-        return name.includes(q) || email.includes(q);
+        const courseEn = (item.course?.titleEn || '').toLowerCase();
+        const courseAr = (item.course?.titleAr || '').toLowerCase();
+        return name.includes(q) || email.includes(q) || courseEn.includes(q) || courseAr.includes(q);
       });
     }
 
-    res.json({ conversations: items });
+    // Also return eligible 1-on-1 contacts who don't have a conversation yet
+    const contactMap = new Map<
+      string,
+      {
+        id: string;
+        email: string;
+        role: string;
+        isOnline: boolean;
+        profile: any;
+        courseId: string;
+        course: { id: string; titleEn: string; titleAr: string };
+      }
+    >();
+
+    if (role === 'STUDENT') {
+      const enrollments = await prisma.enrollment.findMany({
+        where: { userId },
+        select: {
+          course: {
+            select: {
+              id: true,
+              titleEn: true,
+              titleAr: true,
+              instructor: {
+                select: { id: true, email: true, role: true, lastSeenAt: true, profile: true },
+              },
+            },
+          },
+        },
+      });
+      for (const enr of enrollments) {
+        const inst = enr.course?.instructor;
+        if (!inst || inst.id === userId || existingPeerIds.has(inst.id) || contactMap.has(inst.id)) continue;
+        contactMap.set(inst.id, {
+          id: inst.id,
+          email: inst.email,
+          role: inst.role,
+          isOnline: computePeerOnline(inst),
+          profile: inst.profile,
+          courseId: enr.course.id,
+          course: { id: enr.course.id, titleEn: enr.course.titleEn, titleAr: enr.course.titleAr },
+        });
+      }
+    } else if (role === 'INSTRUCTOR' || role === 'TEACHING_ASSISTANT') {
+      const enrollments = await prisma.enrollment.findMany({
+        where: {
+          course:
+            role === 'INSTRUCTOR'
+              ? { instructorId: userId }
+              : { teachingAssistants: { some: { userId } } },
+        },
+        select: {
+          course: { select: { id: true, titleEn: true, titleAr: true } },
+          user: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
+        },
+      });
+      for (const enr of enrollments) {
+        const stu = enr.user;
+        if (!stu || stu.id === userId || existingPeerIds.has(stu.id) || contactMap.has(stu.id)) continue;
+        contactMap.set(stu.id, {
+          id: stu.id,
+          email: stu.email,
+          role: stu.role,
+          isOnline: computePeerOnline(stu),
+          profile: stu.profile,
+          courseId: enr.course.id,
+          course: { id: enr.course.id, titleEn: enr.course.titleEn, titleAr: enr.course.titleAr },
+        });
+      }
+    }
+
+    let contacts = Array.from(contactMap.values());
+    if (q) {
+      contacts = contacts.filter((c) => {
+        const name = (c.profile?.displayName || `${c.profile?.firstName || ''} ${c.profile?.lastName || ''}`).toLowerCase();
+        const email = c.email.toLowerCase();
+        const courseEn = (c.course?.titleEn || '').toLowerCase();
+        const courseAr = (c.course?.titleAr || '').toLowerCase();
+        return name.includes(q) || email.includes(q) || courseEn.includes(q) || courseAr.includes(q);
+      });
+    }
+
+    res.json({ conversations: items, contacts });
   } catch (err) {
     next(err);
   }
@@ -94,6 +209,7 @@ messagesRouter.get('/conversations', async (req, res, next) => {
 messagesRouter.post('/conversations', async (req, res, next) => {
   try {
     const { participantId, courseId, subject } = req.body;
+    touchUserPresence(req.user!.id);
     const conversation = await findOrCreatePrivateConversation({
       actorId: req.user!.id,
       actorRole: req.user!.role,
@@ -105,7 +221,7 @@ messagesRouter.post('/conversations', async (req, res, next) => {
     res.status(200).json({
       conversation: {
         ...conversation,
-        peer: { ...peer, isOnline: isUserOnline(peer.id) },
+        peer: { ...peer, isOnline: computePeerOnline(peer as any) },
       },
     });
   } catch (err: any) {
@@ -148,6 +264,7 @@ messagesRouter.get('/conversations/:conversationId/messages', async (req, res, n
 
 messagesRouter.post('/conversations/:conversationId/messages', sendMessageLimiter, async (req, res, next) => {
   try {
+    touchUserPresence(req.user!.id);
     const result = await sendPrivateMessage({
       conversationId: req.params.conversationId.toString(),
       senderId: req.user!.id,
@@ -163,6 +280,7 @@ messagesRouter.post('/conversations/:conversationId/messages', sendMessageLimite
 
 messagesRouter.patch('/conversations/:conversationId/read', async (req, res, next) => {
   try {
+    touchUserPresence(req.user!.id);
     const result = await markConversationAsRead(req.params.conversationId.toString(), req.user!.id);
     res.json(result);
   } catch (err: any) {
@@ -173,6 +291,7 @@ messagesRouter.patch('/conversations/:conversationId/read', async (req, res, nex
 
 messagesRouter.get('/unread-count', async (req, res, next) => {
   try {
+    touchUserPresence(req.user!.id);
     const unreadCount = await getUnreadDirectCount(req.user!.id);
     res.json({ unreadCount });
   } catch (err) {
@@ -183,14 +302,20 @@ messagesRouter.get('/unread-count', async (req, res, next) => {
 messagesRouter.get('/presence', async (req, res, next) => {
   try {
     const userId = req.user!.id;
+    touchUserPresence(userId);
     const convs = await prisma.directConversation.findMany({
       where: { OR: [{ instructorId: userId }, { studentId: userId }] },
-      select: { instructorId: true, studentId: true },
+      select: {
+        instructorId: true,
+        studentId: true,
+        instructor: { select: { id: true, lastSeenAt: true } },
+        student: { select: { id: true, lastSeenAt: true } },
+      },
     });
     const onlineMap: Record<string, boolean> = {};
     for (const c of convs) {
-      const peerId = c.instructorId === userId ? c.studentId : c.instructorId;
-      onlineMap[peerId] = isUserOnline(peerId);
+      const peer = c.instructorId === userId ? c.student : c.instructor;
+      onlineMap[peer.id] = computePeerOnline(peer);
     }
     res.json({ online: onlineMap });
   } catch (err) {

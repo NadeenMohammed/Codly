@@ -40,8 +40,8 @@ export async function assertConversationMember(conversationId: string, userId: s
   const conv = await prisma.directConversation.findUnique({
     where: { id: conversationId },
     include: {
-      instructor: { select: { id: true, email: true, role: true, profile: true } },
-      student: { select: { id: true, email: true, role: true, profile: true } },
+      instructor: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
+      student: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
       course: { select: { id: true, slug: true, titleEn: true, titleAr: true } },
     },
   });
@@ -130,8 +130,8 @@ export async function findOrCreatePrivateConversation(params: {
       ...(cleanSubject ? { subject: cleanSubject } : {}),
     },
     include: {
-      instructor: { select: { id: true, email: true, role: true, profile: true } },
-      student: { select: { id: true, email: true, role: true, profile: true } },
+      instructor: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
+      student: { select: { id: true, email: true, role: true, lastSeenAt: true, profile: true } },
       course: { select: { id: true, slug: true, titleEn: true, titleAr: true } },
     },
   });

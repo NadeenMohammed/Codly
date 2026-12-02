@@ -71,6 +71,7 @@ model User {
   twoFactorSecret     String?
   emailVerifiedAt     DateTime?
   lastLoginAt         DateTime?
+  lastSeenAt          DateTime?
   resetTokenHash      String?        @unique
   resetTokenExpiresAt DateTime?
   createdAt           DateTime       @default(now())
