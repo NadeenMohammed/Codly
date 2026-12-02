@@ -13,6 +13,7 @@ import {
   Download,
   FileText,
   Heart,
+  MessageSquare,
   Play,
   Send,
   Settings,
@@ -266,6 +267,21 @@ export const StudentDashboardPage: React.FC = () => {
   const gradedSubmissions: Record<string, any>[] = data?.gradedSubmissions ?? [];
   const quizAttempts: Record<string, any>[] = data?.quizAttempts ?? [];
   const attendances: Record<string, any>[] = data?.attendances ?? [];
+  const [studentChatCourseId, setStudentChatCourseId] = useState('');
+  const [studentChatInput, setStudentChatInput] = useState('');
+
+  useEffect(() => {
+    if (enrollments.length > 0 && !studentChatCourseId) {
+      setStudentChatCourseId(enrollments[0].course?.id || enrollments[0].courseId || '');
+    }
+  }, [enrollments, studentChatCourseId]);
+
+  const studentPortalChatQuery = useQuery({
+    queryKey: ['course-chat', studentChatCourseId],
+    queryFn: async () => (await api.get(`/student/courses/${studentChatCourseId}/chat`)).data,
+    enabled: Boolean(studentChatCourseId) && section === 'chat' && !isDemoSession,
+    refetchInterval: 3000,
+  });
 
   const wishlistedCourses = useMemo(
     () => fallbackCourses.filter((c) => wishlistKeys.includes(c.slug) || wishlistKeys.includes(c.id)),
@@ -333,6 +349,8 @@ export const StudentDashboardPage: React.FC = () => {
                 ? t('My Certificates', 'شهاداتي المعتمدة')
                 : activeSubTab === 'notifications'
                 ? t('Notifications', 'الإشعارات')
+                : activeSubTab === 'chat'
+                ? t('Live Chat with Instructors', 'الدردشة المباشرة مع المدرسين')
                 : t('Account & Profile Settings', 'إعدادات الحساب والملف الشخصي')}
             </h1>
 
@@ -343,6 +361,7 @@ export const StudentDashboardPage: React.FC = () => {
                   { id: 'wishlist', labelEn: `Wishlist (${wishlistedCourses.length})`, labelAr: `المفضلة (${wishlistedCourses.length})`, icon: <Heart size={15} /> },
                   { id: 'grades', labelEn: 'Grades & Attendance', labelAr: 'الدرجات والحضور', icon: <FileText size={15} /> },
                   { id: 'certificates', labelEn: 'Certificates', labelAr: 'الشهادات', icon: <Award size={15} /> },
+                  { id: 'chat', labelEn: 'Live Chat', labelAr: 'الدردشة المباشرة', icon: <MessageSquare size={15} /> },
                   { id: 'notifications', labelEn: 'Notifications', labelAr: 'الإشعارات', icon: <Bell size={15} /> },
                   { id: 'settings', labelEn: 'Account settings', labelAr: 'إعدادات الحساب', icon: <Settings size={15} /> },
                 ] as const
@@ -529,6 +548,109 @@ export const StudentDashboardPage: React.FC = () => {
               </div>
             ))}
 
+          {activeSubTab === 'chat' && (
+            <div className="card" style={{ maxWidth: '880px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <h3 style={{ margin: 0 }}>
+                  {t('Live Chat with Course Instructor', 'الدردشة المباشرة مع مدرس الدورة')}{' '}
+                  <span className="badge badge-mint" style={{ fontSize: '0.7rem', verticalAlign: 'middle' }}>LIVE</span>
+                </h3>
+                {enrollments.length > 0 && (
+                  <select
+                    className="select"
+                    style={{ width: 'auto', minWidth: '240px' }}
+                    value={studentChatCourseId}
+                    onChange={(e) => setStudentChatCourseId(e.target.value)}
+                  >
+                    {enrollments.map((enr: any) => {
+                      const c = enr.course;
+                      if (!c) return null;
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {lang === 'ar' ? c.titleAr : c.titleEn}
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
+              </div>
+              {enrollments.length === 0 ? (
+                <p style={{ color: 'var(--muted)' }}>
+                  {t('Enroll in a course first to start a live chat with its instructor.', 'سجل في أي دورة أولاً لبدء الدردشة المباشرة مع المدرس.')}
+                </p>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      minHeight: '260px',
+                      maxHeight: '360px',
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.55rem',
+                      padding: '0.9rem',
+                      borderRadius: '12px',
+                      background: 'var(--surface-2)',
+                      border: '1px solid var(--border)',
+                      marginBottom: '0.85rem',
+                    }}
+                  >
+                    {(studentPortalChatQuery.data?.messages ?? []).length === 0 ? (
+                      <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.86rem' }}>
+                        {t('No messages yet. Ask your instructor anything!', 'لا توجد رسائل بعد. اسأل مدرسك أي سؤال!')}
+                      </p>
+                    ) : (
+                      (studentPortalChatQuery.data?.messages ?? []).map((msg: any) => {
+                        const isMe = msg.user?.id === user?.id;
+                        const isInst = msg.user?.role === 'INSTRUCTOR';
+                        return (
+                          <div
+                            key={msg.id}
+                            style={{
+                              alignSelf: isMe ? 'flex-end' : 'flex-start',
+                              maxWidth: '75%',
+                              padding: '0.55rem 0.8rem',
+                              borderRadius: '12px',
+                              fontSize: '0.85rem',
+                              background: isMe ? '#7657FF' : isInst ? 'rgba(37,217,195,0.16)' : 'var(--surface)',
+                              color: isMe ? '#fff' : 'var(--text)',
+                              border: isMe ? 'none' : '1px solid var(--border)',
+                            }}
+                          >
+                            <div style={{ fontSize: '0.72rem', opacity: 0.85, fontWeight: 700, marginBottom: '0.18rem' }}>
+                              {msg.user?.profile?.displayName || msg.user?.email} {isInst ? `(${t('Instructor', 'المدرب')})` : ''} · {new Date(msg.createdAt).toLocaleTimeString()}
+                            </div>
+                            <div>{msg.body}</div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!studentChatCourseId || !studentChatInput.trim()) return;
+                      await api.post(`/student/courses/${studentChatCourseId}/chat`, { body: studentChatInput.trim() });
+                      setStudentChatInput('');
+                      queryClient.invalidateQueries({ queryKey: ['course-chat', studentChatCourseId] });
+                    }}
+                    style={{ display: 'flex', gap: '0.6rem' }}
+                  >
+                    <input
+                      className="input"
+                      placeholder={t('Write a message to your instructor...', 'اكتب رسالتك للمدرس...')}
+                      value={studentChatInput}
+                      onChange={(e) => setStudentChatInput(e.target.value)}
+                    />
+                    <button type="submit" className="btn btn-primary">
+                      <Send size={14} /> {t('Send', 'إرسال')}
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+          )}
+
           {activeSubTab === 'notifications' && (
             <div className="card" style={{ maxWidth: '820px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -673,6 +795,14 @@ export const StudentDashboardPage: React.FC = () => {
                 {user?.profile?.occupation || (user?.profile?.interests?.length ?? 0) > 0
                   ? t('Edit occupation and interests', 'تعديل التخصص والاهتمامات')
                   : t('Add occupation and interests', 'إضافة التخصص والاهتمامات')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline lp-btn-sm"
+                style={{ marginInlineStart: '0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                onClick={() => setSection('chat')}
+              >
+                <MessageSquare size={14} /> {t('Live Chat with Instructor', 'الدردشة مع المدرس')}
               </button>
             </div>
           </div>

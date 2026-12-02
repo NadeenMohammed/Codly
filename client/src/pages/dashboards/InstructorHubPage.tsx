@@ -297,8 +297,8 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
   const instructorChatQuery = useQuery({
     queryKey: ['course-chat', chatCourseId],
     queryFn: async () => (await api.get(`/instructor/courses/${chatCourseId}/chat`)).data,
-    enabled: Boolean(chatCourseId) && section === 'students',
-    refetchInterval: 4000,
+    enabled: Boolean(chatCourseId) && (section === 'students' || section === 'chat'),
+    refetchInterval: 3000,
   });
   const trendingCourses: Record<string, any>[] =
     homeData?.featuredCourses?.length > 0 ? homeData.featuredCourses.slice(0, 4) : fallbackCourses.slice(0, 4);
@@ -787,6 +787,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
               { id: 'assessments', labelEn: 'Quizzes & Materials', labelAr: 'الاختبارات والمواد' },
               { id: 'live', labelEn: 'Live & Attendance', labelAr: 'الحصص والحضور' },
               { id: 'students', labelEn: 'Students & Announcements', labelAr: 'الطلاب والإعلانات' },
+              { id: 'chat', labelEn: 'Live Chat', labelAr: 'الدردشة المباشرة' },
               { id: 'settings', labelEn: 'Profile & Settings', labelAr: 'الملف الشخصي والإعدادات' },
             ] as const
           ).map((item) => (
@@ -2631,6 +2632,95 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                 </button>
               </form>
             </div>
+          </div>
+        )}
+
+        {/* TAB: DEDICATED LIVE CHAT */}
+        {section === 'chat' && (
+          <div className="card" style={{ maxWidth: '920px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <h2 style={{ margin: 0 }}>
+                {t('Live Chat with Students', 'الدردشة المباشرة مع الطلاب')}{' '}
+                <span className="badge badge-mint" style={{ fontSize: '0.72rem', verticalAlign: 'middle' }}>LIVE</span>
+              </h2>
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: '240px' }}
+                value={chatCourseId}
+                onChange={(e) => setChatCourseId(e.target.value)}
+              >
+                {myCourses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {lang === 'ar' ? c.titleAr : c.titleEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div
+              style={{
+                minHeight: '280px',
+                maxHeight: '380px',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.55rem',
+                padding: '0.9rem',
+                borderRadius: '12px',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                marginBottom: '0.85rem',
+              }}
+            >
+              {(instructorChatQuery.data?.messages ?? []).length === 0 ? (
+                <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>
+                  {t('No live chat messages in this course yet. Send a welcome message to your students!', 'لا توجد رسائل دردشة في هذه الدورة بعد. أرسل رسالة ترحيب لطلابك!')}
+                </p>
+              ) : (
+                (instructorChatQuery.data?.messages ?? []).map((msg: any) => {
+                  const isMe = msg.user?.id === user?.id;
+                  return (
+                    <div
+                      key={msg.id}
+                      style={{
+                        alignSelf: isMe ? 'flex-end' : 'flex-start',
+                        maxWidth: '75%',
+                        padding: '0.6rem 0.85rem',
+                        borderRadius: '12px',
+                        fontSize: '0.86rem',
+                        background: isMe ? '#7657FF' : 'var(--surface)',
+                        color: isMe ? '#fff' : 'var(--text)',
+                        border: isMe ? 'none' : '1px solid var(--border)',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.72rem', opacity: 0.8, fontWeight: 700, marginBottom: '0.2rem' }}>
+                        {msg.user?.profile?.displayName || msg.user?.email} · {new Date(msg.createdAt).toLocaleTimeString()}
+                      </div>
+                      <div>{msg.body}</div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!chatCourseId || !instructorChatInput.trim()) return;
+                await api.post(`/instructor/courses/${chatCourseId}/chat`, { body: instructorChatInput.trim() });
+                setInstructorChatInput('');
+                queryClient.invalidateQueries({ queryKey: ['course-chat', chatCourseId] });
+              }}
+              style={{ display: 'flex', gap: '0.6rem' }}
+            >
+              <input
+                className="input"
+                placeholder={t('Reply to students in real-time...', 'اكتب ردك للطلاب مباشرة...')}
+                value={instructorChatInput}
+                onChange={(e) => setInstructorChatInput(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary">
+                {t('Send', 'إرسال')}
+              </button>
+            </form>
           </div>
         )}
 
