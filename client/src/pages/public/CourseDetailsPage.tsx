@@ -1393,15 +1393,49 @@ export const CourseDetailsPage: React.FC = () => {
         {/* Right Sticky Enrollment Sidebar Card */}
         <aside className="cd-sidebar" aria-label={t('Course enrollment', 'التسجيل في الدورة')}>
           <div className="cd-enroll-card">
-            <div className="cd-enroll-cover" onClick={() => setPreviewOpen(true)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPreviewOpen(true)}>
-              <CourseThumbnailArt theme={meta.coverTheme} />
-              <div className="cd-cover-overlay">
-                <span className="cd-play-btn">
-                  <Play size={20} fill="currentColor" />
-                </span>
-                <span className="cd-play-label">{t('Preview this course', 'معاينة الدورة مجاناً')}</span>
-              </div>
-            </div>
+            {(() => {
+              const firstVideoLesson =
+                sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl) ||
+                sections[0]?.lessons?.[0] ||
+                null;
+              return (
+                <div
+                  className="cd-enroll-cover"
+                  onClick={() => {
+                    setPreviewLesson(firstVideoLesson);
+                    setPreviewOpen(true);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setPreviewLesson(firstVideoLesson);
+                      setPreviewOpen(true);
+                    }
+                  }}
+                >
+                  {course.thumbnailUrl ? (
+                    <img
+                      src={course.thumbnailUrl}
+                      alt={title}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    <CourseThumbnailArt theme={meta.coverTheme} />
+                  )}
+                  <div className="cd-cover-overlay">
+                    <span className="cd-play-btn">
+                      <Play size={20} fill="currentColor" />
+                    </span>
+                    <span className="cd-play-label">
+                      {firstVideoLesson?.videoUrl
+                        ? t('Play Course Video', 'تشغيل فيديو الدورة')
+                        : t('Preview this course', 'معاينة الدورة مجاناً')}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="cd-enroll-body">
               <div className="cd-price-row">
@@ -1446,6 +1480,24 @@ export const CourseDetailsPage: React.FC = () => {
                   ? t('Enroll Now — Free', 'سجّل الآن مجاناً')
                   : t('Enroll Now & Unlock Course', 'سجّل الآن وافتح الدورة')}
               </button>
+
+              {(() => {
+                const videoLes = sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl);
+                if (!videoLes) return null;
+                return (
+                  <button
+                    type="button"
+                    className="btn btn-outline cd-preview-cta"
+                    style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+                    onClick={() => {
+                      setPreviewLesson(videoLes);
+                      setPreviewOpen(true);
+                    }}
+                  >
+                    <Play size={15} fill="currentColor" /> {t('Watch Course Video', 'مشاهدة فيديو الدورة')}
+                  </button>
+                );
+              })()}
 
               {isPreviewOnly && (
                 <button type="button" className="btn btn-mint cd-preview-cta" onClick={() => setPreviewOpen(true)}>

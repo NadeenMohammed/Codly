@@ -756,7 +756,15 @@ export const StudentDashboardPage: React.FC = () => {
               return (
                 <Link key={enr.id} to={target} className="learner-resume-card">
                   <div className="learner-resume-thumb">
-                    <CourseThumbnailArt theme={meta.coverTheme} />
+                    {enr.course.thumbnailUrl ? (
+                      <img
+                        src={enr.course.thumbnailUrl}
+                        alt={lang === 'ar' ? enr.course.titleAr : enr.course.titleEn}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    ) : (
+                      <CourseThumbnailArt theme={meta.coverTheme} />
+                    )}
                     <span className="learner-resume-play" aria-hidden="true">
                       <Play size={18} fill="currentColor" />
                     </span>
