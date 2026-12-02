@@ -15,7 +15,7 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         ? { teachingAssistants: { some: { userId } } }
         : { instructorId: userId };
 
-    const [courses, pendingSubmissions, gradedSubmissions, liveSessions, reviews, quizzes, assignments, studentEnrollments] = await Promise.all([
+    const [courses, pendingSubmissions, gradedSubmissions, liveSessions, reviews, quizzes, assignments, studentEnrollments, quizAttempts, completionCertificates] = await Promise.all([
       prisma.course.findMany({
         where: whereCourse,
         include: {
@@ -79,7 +79,7 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
       prisma.enrollment.findMany({
         where: { course: whereCourse },
         include: {
-          course: { select: { id: true, titleEn: true, titleAr: true } },
+          course: { select: { id: true, slug: true, titleEn: true, titleAr: true } },
           user: {
             select: {
               id: true,
@@ -103,7 +103,36 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         orderBy: { lastAccessedAt: 'desc' },
         take: 100,
       }),
+      prisma.quizAttempt.findMany({
+        where: { quiz: { course: whereCourse } },
+        include: {
+          user: { select: { id: true, email: true, profile: true } },
+          quiz: { include: { course: { select: { id: true, titleEn: true, titleAr: true } } } },
+        },
+        orderBy: { startedAt: 'desc' },
+        take: 50,
+      }),
+      prisma.certificate.findMany({
+        where: { course: whereCourse, type: 'COMPLETION' },
+        select: { userId: true, courseId: true, certificateCode: true, issuedAt: true },
+      }),
     ]);
+
+    const completedStudents = studentEnrollments
+      .filter((enr) => enr.progressPct >= 100 || enr.completedAt !== null)
+      .map((enr) => {
+        const cert = completionCertificates.find((c) => c.userId === enr.userId && c.courseId === enr.courseId);
+        return {
+          enrollmentId: enr.id,
+          userId: enr.userId,
+          courseId: enr.courseId,
+          progressPct: enr.progressPct,
+          completedAt: enr.completedAt,
+          user: enr.user,
+          course: enr.course,
+          certificate: cert || null,
+        };
+      });
 
     const totalEnrollments = courses.reduce((sum, c) => sum + c._count.enrollments, 0);
     const totalRevenue = courses.reduce((sum, c) => sum + Number(c.price) * c._count.enrollments * 0.7, 0);
@@ -123,6 +152,8 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
         quizzesCount: quizzes.length,
         assignmentsCount: assignments.length,
         liveSessionsCount: liveSessions.length,
+        quizAttemptsCount: quizAttempts.length,
+        completedStudentsCount: completedStudents.length,
       },
       courses,
       pendingSubmissions,
@@ -131,6 +162,9 @@ instructorRouter.get('/dashboard', async (req, res, next) => {
       quizzes,
       assignments,
       studentEnrollments,
+      quizAttempts,
+      allSubmissions: [...pendingSubmissions, ...gradedSubmissions],
+      completedStudents,
     });
   } catch (err) {
     next(err);
@@ -153,6 +187,8 @@ instructorRouter.post('/courses', requireRoles('INSTRUCTOR', 'ADMIN'), async (re
       isFree = false,
       objectivesEn = [],
       objectivesAr = [],
+      thumbnailUrl,
+      coursePdfs = [],
       sections = [],
     } = req.body;
 
@@ -226,6 +262,20 @@ instructorRouter.post('/courses', requireRoles('INSTRUCTOR', 'ADMIN'), async (re
                 position: lesIdx + 1,
                 durationSeconds: Math.max(60, Math.round((Number(les.durationMinutes) || 15) * 60)),
                 isFreePreview: Boolean(les.isFreePreview ?? (secIdx === 0 && lesIdx === 0)),
+                ...(les.videoUrl ? { videoUrl: String(les.videoUrl) } : {}),
+                ...(secIdx === 0 && lesIdx === 0 && Array.isArray(coursePdfs) && coursePdfs.length > 0
+                  ? {
+                      resources: {
+                        create: coursePdfs
+                          .filter((p: any) => p && p.title && p.url)
+                          .map((p: any) => ({
+                            title: String(p.title),
+                            url: String(p.url),
+                            type: 'PDF',
+                          })),
+                      },
+                    }
+                  : {}),
               })),
           },
         };
@@ -247,6 +297,7 @@ instructorRouter.post('/courses', requireRoles('INSTRUCTOR', 'ADMIN'), async (re
         subtitleAr: String(subtitleAr || subtitleEn || '').trim(),
         descriptionEn: String(descriptionEn || subtitleEn || titleEn).trim(),
         descriptionAr: String(descriptionAr || descriptionEn || subtitleAr || titleAr || titleEn).trim(),
+        ...(thumbnailUrl ? { thumbnailUrl: String(thumbnailUrl) } : {}),
         level,
         price: numericPrice,
         discountPrice: numericDiscount,
@@ -641,6 +692,45 @@ instructorRouter.post('/courses/:courseId/announcements', requireCourseAccess, a
     });
 
     res.status(201).json({ sentTo: course.enrollments.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.post('/courses/:courseId/congratulate', requireCourseAccess, async (req, res, next) => {
+  try {
+    const courseId = req.params.courseId.toString();
+    const { userId, messageEn, messageAr, issueCertificate = true } = req.body;
+    if (!userId) return res.status(400).json({ error: 'userId is required' });
+
+    const course = await prisma.course.findUnique({ where: { id: courseId } });
+    if (!course) return res.status(404).json({ error: 'Course not found' });
+
+    let certificate = null;
+    if (issueCertificate) {
+      certificate = await issueTypedCertificate({
+        userId,
+        courseId,
+        type: 'COMPLETION',
+        scorePct: 100,
+      });
+    }
+
+    await dispatchNotification(prisma, {
+      userId,
+      type: 'CONGRATS_GRADUATION',
+      titleEn: `Congratulations on Completing ${course.titleEn}!`,
+      titleAr: `تهانينا على إتمام دورة ${course.titleAr}!`,
+      bodyEn:
+        messageEn ||
+        `Your instructor congratulated you on finishing ${course.titleEn}${certificate ? `. Certificate ID: ${certificate.certificateCode}` : ''}.`,
+      bodyAr:
+        messageAr ||
+        `يهنئك المدرب على إتمام دورة ${course.titleAr}${certificate ? `. رقم الشهادة: ${certificate.certificateCode}` : ''}.`,
+      deepLink: certificate ? `/verify/${certificate.certificateCode}` : '/student?section=certificates',
+    });
+
+    res.status(201).json({ certificate, congratulated: true });
   } catch (err) {
     next(err);
   }

@@ -430,7 +430,16 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, to, progressPct,
   return (
     <Link to={targetUrl} className="unified-course-card">
       <div className="unified-course-cover">
-        <CourseThumbnailArt theme={meta.coverTheme} />
+        {course.thumbnailUrl ? (
+          <img
+            src={course.thumbnailUrl}
+            alt={title}
+            className="course-art-svg"
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <CourseThumbnailArt theme={meta.coverTheme} />
+        )}
 
         {badgeInfo && (
           <span className={`unified-course-badge ${badgeInfo.variant}`}>

@@ -114,24 +114,16 @@ const AuthShowcasePanel: React.FC<{
 };
 
 export const LoginPage: React.FC = () => {
-  const { login, lang, t, showToast } = usePlatform();
+  const { login, t, showToast } = usePlatform();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirectTarget = searchParams.get('redirect');
 
-  const [selectedRole, setSelectedRole] = useState<LoginRoleKey>('STUDENT');
-  const [email, setEmail] = useState('student@codly.io');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const handleSelectRole = (item: (typeof QUICK_ROLES)[number]) => {
-    setSelectedRole(item.role);
-    setEmail(item.email);
-    setPassword('');
-    setError('');
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,38 +146,14 @@ export const LoginPage: React.FC = () => {
         <AuthShowcasePanel
           titleEn="Welcome back to your CODLY learning workspace"
           titleAr="أهلاً بعودتك إلى مساحة التعلم الخاصة بك في كودلي"
-          subtitleEn="Sign in as a Student, Instructor, or Admin to continue building skills, teaching cohorts, or managing the platform."
-          subtitleAr="سجّل دخولك كطالب أو مدرب أو مسؤول إدارة لمواصلة التعلم أو التدريس أو إدارة المنصة."
+          subtitleEn="Sign in with your email and password — CODLY automatically routes you to your Student, Instructor, or Admin portal."
+          subtitleAr="سجّل دخولك بالبريد الإلكتروني وكلمة المرور — وسيتم توجيهك تلقائياً إلى لوحة الطالب أو المدرب أو الإدارة."
         />
 
         <div className="auth-form-panel">
           <div className="auth-form-header">
             <h1>{t('Sign in to CODLY', 'تسجيل الدخول إلى كودلي')}</h1>
-            <p>{t('Choose your account role or enter your credentials below.', 'اختر نوع حسابك أو أدخل بيانات الدخول بالأسفل.')}</p>
-          </div>
-
-          {/* 3-Role Selector: Student, Instructor, Admin ONLY */}
-          <div className="auth-role-section">
-            <span className="auth-role-caption">{t('Sign in as', 'الدخول كـ')}</span>
-            <div className="auth-role-grid" role="radiogroup" aria-label={t('Select account role', 'اختر نوع الحساب')}>
-              {QUICK_ROLES.map((item) => {
-                const isActive = selectedRole === item.role;
-                return (
-                  <button
-                    key={item.role}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    className={`auth-role-card${isActive ? ' is-active' : ''}`}
-                    onClick={() => handleSelectRole(item)}
-                  >
-                    <span className="auth-role-icon">{item.icon}</span>
-                    <strong>{lang === 'ar' ? item.labelAr : item.labelEn}</strong>
-                    <span>{lang === 'ar' ? item.descAr : item.descEn}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <p>{t('Enter your email and password to continue.', 'أدخل بريدك الإلكتروني وكلمة المرور للمتابعة.')}</p>
           </div>
 
           {error && (

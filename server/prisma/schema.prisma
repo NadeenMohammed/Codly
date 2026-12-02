@@ -203,6 +203,7 @@ model Course {
   rejectionReason String?
   objectivesEn    Json         @default("[]")
   objectivesAr    Json         @default("[]")
+  thumbnailUrl    String?      @db.LongText
   publishedAt     DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -265,7 +266,7 @@ model Lesson {
   durationSeconds Int        @default(0)
   isFreePreview   Boolean    @default(false)
   isRequired      Boolean    @default(true)
-  videoUrl        String?
+  videoUrl        String?    @db.LongText
   contentMarkdown String?    @db.Text
   starterCode     String?    @db.Text
   codeLanguage    String?
@@ -285,7 +286,7 @@ model LessonResource {
   id        String   @id @default(cuid())
   lessonId  String
   title     String
-  url       String
+  url       String   @db.LongText
   type      String   @default("LINK")
   createdAt DateTime @default(now())
 

@@ -845,7 +845,11 @@ export const CoursePlayerPage: React.FC = () => {
   const { lang, t, showToast, user } = usePlatform();
   const queryClient = useQueryClient();
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [codeInput, setCodeInput] = useState('');
+  const [codeInput, setCodeInput] = useState(
+    `function greetLearner(name) {\n  return "Welcome to CODLY, " + name + "!";\n}\n\nconsole.log(greetLearner("Developer"));`
+  );
+  const [sandboxLang, setSandboxLang] = useState<'javascript' | 'python'>('javascript');
+  const [showPlayground, setShowPlayground] = useState(false);
   const [sandboxOutput, setSandboxOutput] = useState('');
   const [noteText, setNoteText] = useState('');
   const [assignmentLink, setAssignmentLink] = useState('');
@@ -878,7 +882,44 @@ export const CoursePlayerPage: React.FC = () => {
   });
 
   const runCodeMutation = useMutation({
-    mutationFn: async (payload: { language: string; code: string }) => api.post('/student/code/execute', payload),
+    mutationFn: async (payload: { language: string; code: string }) => {
+      if (payload.language.toLowerCase() === 'javascript' || payload.language.toLowerCase() === 'js' || payload.language.toLowerCase() === 'typescript') {
+        const logs: string[] = [];
+        const formatVal = (v: unknown) => {
+          if (typeof v === 'object' && v !== null) {
+            try { return JSON.stringify(v, null, 2); } catch { return String(v); }
+          }
+          return String(v);
+        };
+        const mockConsole = {
+          log: (...args: unknown[]) => logs.push(args.map(formatVal).join(' ')),
+          info: (...args: unknown[]) => logs.push(args.map(formatVal).join(' ')),
+          warn: (...args: unknown[]) => logs.push(`[warn] ${args.map(formatVal).join(' ')}`),
+          error: (...args: unknown[]) => logs.push(`[error] ${args.map(formatVal).join(' ')}`),
+        };
+        const start = performance.now();
+        try {
+          const fn = new Function('console', payload.code);
+          const result = fn(mockConsole);
+          const elapsed = Math.max(1, Math.round(performance.now() - start));
+          if (result !== undefined && logs.length === 0) {
+            logs.push(`→ ${formatVal(result)}`);
+          }
+          return {
+            data: {
+              stdout: (logs.length > 0 ? logs.join('\n') : '(Executed successfully — use console.log(...) to print output)') + `\n\n✓ Finished in ${elapsed}ms`,
+            },
+          };
+        } catch (err: any) {
+          return {
+            data: {
+              stdout: `❌ Runtime Error: ${err?.message || String(err)}`,
+            },
+          };
+        }
+      }
+      return api.post('/student/code/execute', payload);
+    },
     onSuccess: (res) => setSandboxOutput(res.data.stdout),
   });
 
@@ -975,54 +1016,94 @@ export const CoursePlayerPage: React.FC = () => {
                 </button>
               </div>
 
-              {activeLesson.type === 'CODING' ? (
-                <div>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--purple)' }}>
-                    <Terminal size={14} style={{ verticalAlign: 'middle' }} />{' '}
-                    {t('CODLY Isolated Code Sandbox', 'مختبر كودلي البرمجي المعزول')} ({activeLesson.codeLanguage || 'javascript'})
+              {(activeLesson.type === 'CODING' || showPlayground) && (
+                <div style={{ marginTop: activeLesson.type === 'CODING' ? 0 : '1rem', padding: '1rem', borderRadius: '14px', border: '1px solid var(--border)', background: '#0B0E1D', color: '#E2E8F0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#25D9C3' }}>
+                      <Terminal size={14} style={{ verticalAlign: 'middle' }} />{' '}
+                      {t('CODLY Interactive Code Runner', 'نافذة تجربة وتشغيل الكود المباشرة')}
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      <select
+                        className="select"
+                        style={{ width: 'auto', padding: '0.25rem 0.6rem', fontSize: '0.78rem', background: '#141933', color: '#fff', borderColor: '#2D3559' }}
+                        value={activeLesson.codeLanguage || sandboxLang}
+                        onChange={(e) => setSandboxLang(e.target.value as 'javascript' | 'python')}
+                      >
+                        <option value="javascript">JavaScript (Live)</option>
+                        <option value="python">Python (Sandbox)</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-primary lp-btn-sm"
+                        onClick={() =>
+                          runCodeMutation.mutate({
+                            language: activeLesson.codeLanguage || sandboxLang,
+                            code: codeInput || activeLesson.starterCode || '',
+                          })
+                        }
+                      >
+                        <Play size={13} /> {t('Run Code', 'تشغيل الكود')}
+                      </button>
+                      {sandboxOutput && (
+                        <button
+                          type="button"
+                          className="btn btn-outline lp-btn-sm"
+                          style={{ color: '#94A3B8', borderColor: '#334155' }}
+                          onClick={() => setSandboxOutput('')}
+                        >
+                          {t('Clear', 'مسح')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <textarea
                     className="textarea"
                     rows={8}
-                    style={{ fontFamily: 'monospace', background: '#0B0E1D', color: '#E2E8F0' }}
+                    spellCheck={false}
+                    style={{ fontFamily: 'monospace', background: '#070914', color: '#F8FAFC', borderColor: '#1E293B', direction: 'ltr', textAlign: 'left' }}
                     value={codeInput || activeLesson.starterCode || ''}
                     onChange={(e) => setCodeInput(e.target.value)}
                   />
-                  <div style={{ marginTop: '0.75rem' }}>
-                    <button
-                      className="btn btn-primary"
-                      onClick={() =>
-                        runCodeMutation.mutate({
-                          language: activeLesson.codeLanguage || 'javascript',
-                          code: codeInput || activeLesson.starterCode || '',
-                        })
-                      }
-                    >
-                      {t('Run in Sandbox', 'تشغيل الكود')}
-                    </button>
-                  </div>
                   {sandboxOutput && (
                     <pre
                       style={{
                         marginTop: '0.75rem',
+                        marginBottom: 0,
                         padding: '0.85rem',
-                        borderRadius: '12px',
+                        borderRadius: '10px',
                         background: '#10152B',
-                        color: '#25D9C3',
-                        fontSize: '0.85rem',
+                        color: sandboxOutput.startsWith('❌') ? '#F87171' : '#25D9C3',
+                        fontSize: '0.84rem',
+                        whiteSpace: 'pre-wrap',
+                        direction: 'ltr',
+                        textAlign: 'left',
                       }}
                     >
                       {sandboxOutput}
                     </pre>
                   )}
                 </div>
-              ) : (
-                <div className="card-featured-dark" style={{ padding: '1.5rem', position: 'relative', overflow: 'hidden' }} onContextMenu={(e) => e.preventDefault()}>
+              )}
+
+              {activeLesson.type !== 'CODING' && (
+                <>
+                  <div className="card-featured-dark" style={{ padding: '1.5rem', position: 'relative', overflow: 'hidden' }} onContextMenu={(e) => e.preventDefault()}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                     <span className="badge badge-mint">{activeLesson.type} LESSON</span>
-                    <span className="badge badge-purple" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <ShieldCheck size={13} /> {t('Download-Protected Stream', 'بث محمي ضد التحميل')}
-                    </span>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline lp-btn-sm"
+                        style={{ color: '#25D9C3', borderColor: 'rgba(37,217,195,0.4)' }}
+                        onClick={() => setShowPlayground((s) => !s)}
+                      >
+                        <Terminal size={13} /> {showPlayground ? t('Hide Code Window', 'إخفاء نافذة الكود') : t('Try Code Window', 'تجربة الكود هنا')}
+                      </button>
+                      <span className="badge badge-purple" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <ShieldCheck size={13} /> {t('Download-Protected Stream', 'بث محمي ضد التحميل')}
+                      </span>
+                    </div>
                   </div>
                   {activeLesson.videoUrl ? (
                     <div style={{ position: 'relative', borderRadius: '12px', overflow: 'hidden', background: '#050814' }}>
@@ -1058,6 +1139,7 @@ export const CoursePlayerPage: React.FC = () => {
                       )}
                   </p>
                 </div>
+                </>
               )}
 
               {/* Downloadable PDFs & Lesson Materials */}

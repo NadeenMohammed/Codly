@@ -24,7 +24,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { getDashboardPathForRole, usePlatform } from '../../context/PlatformContext';
 import { fallbackCategories, fallbackCourses } from '../../data/catalogFallback';
@@ -44,14 +44,17 @@ export const Navbar: React.FC = () => {
   const { user, lang, setLang, theme, setTheme, t, logout } = usePlatform();
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [megaOpen, setMegaOpen] = useState(false);
   const [megaPinned, setMegaPinned] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [navQuery, setNavQuery] = useState('');
   const megaRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
   const profileDrawerRef = useRef<HTMLElement | null>(null);
+  const notifRef = useRef<HTMLDivElement | null>(null);
 
   const isLearnerOrInstructor =
     user?.role === 'STUDENT' || user?.role === 'INSTRUCTOR' || user?.role === 'TEACHING_ASSISTANT';
@@ -76,6 +79,7 @@ export const Navbar: React.FC = () => {
     setMegaOpen(false);
     setMegaPinned(false);
     setProfileOpen(false);
+    setNotifOpen(false);
     setMobileMenuOpen(false);
   }, [location.pathname, location.search]);
 
@@ -92,12 +96,16 @@ export const Navbar: React.FC = () => {
       ) {
         setProfileOpen(false);
       }
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
     };
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMegaOpen(false);
         setMegaPinned(false);
         setProfileOpen(false);
+        setNotifOpen(false);
         setMobileMenuOpen(false);
       }
     };
@@ -373,16 +381,91 @@ export const Navbar: React.FC = () => {
                 </>
               )}
 
-              <Link
-                to={isInstructor ? '/instructor/grading' : '/student?section=notifications'}
-                className="nav-icon-btn"
-                title={t('Notifications', 'الإشعارات')}
-                aria-label={t('Notifications', 'الإشعارات')}
-                data-navbar-notifications
-              >
-                <Bell size={18} />
-                {unreadCount > 0 && <span className="nav-icon-dot" />}
-              </Link>
+              <div ref={notifRef} style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  className="nav-icon-btn"
+                  title={t('Notifications', 'الإشعارات')}
+                  aria-label={t('Notifications', 'الإشعارات')}
+                  aria-expanded={notifOpen}
+                  onClick={() => setNotifOpen((o) => !o)}
+                  data-navbar-notifications
+                >
+                  <Bell size={18} />
+                  {unreadCount > 0 && <span className="nav-icon-dot" />}
+                </button>
+                {notifOpen && (
+                  <div
+                    className="card"
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 10px)',
+                      insetInlineEnd: 0,
+                      width: 'min(360px, 90vw)',
+                      padding: '0.85rem',
+                      zIndex: 200,
+                      boxShadow: '0 18px 40px rgba(0,0,0,0.22)',
+                      maxHeight: '420px',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                      <strong>{t('Notifications', 'الإشعارات')} ({unreadCount})</strong>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                          onClick={async () => {
+                            await api.patch('/notifications/read-all');
+                            queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                          }}
+                        >
+                          {t('Mark all read', 'تحديد الكل كمقروء')}
+                        </button>
+                      )}
+                    </div>
+                    {(notifData?.notifications ?? []).length === 0 ? (
+                      <p style={{ margin: '0.75rem 0', fontSize: '0.84rem', color: 'var(--muted)' }}>
+                        {t('You are all caught up! No notifications yet.', 'لا توجد إشعارات جديدة حالياً.')}
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        {(notifData?.notifications ?? []).slice(0, 12).map((n: any) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={async () => {
+                              if (!n.isRead) {
+                                await api.patch(`/notifications/${n.id}/read`).catch(() => {});
+                                queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                              }
+                              setNotifOpen(false);
+                              if (n.deepLink) navigate(n.deepLink);
+                            }}
+                            style={{
+                              textAlign: 'start',
+                              padding: '0.6rem 0.75rem',
+                              borderRadius: '10px',
+                              border: '1px solid var(--border)',
+                              background: n.isRead ? 'transparent' : 'rgba(118,87,255,0.08)',
+                              color: 'var(--text)',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>
+                              {lang === 'ar' ? n.titleAr : n.titleEn}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+                              {lang === 'ar' ? n.bodyAr : n.bodyEn}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
@@ -436,28 +519,103 @@ export const Navbar: React.FC = () => {
 
               {user ? (
                 <>
-                  <button
-                    className="btn btn-outline"
-                    aria-label={t('Open dashboard notifications', 'فتح إشعارات لوحة التحكم')}
-                    onClick={() => navigate(getDashboardPathForRole(user.role))}
-                    style={{ position: 'relative', padding: '0.45rem 0.75rem' }}
-                    data-navbar-notifications
-                  >
-                    <Bell size={16} />
-                    {(notifData?.unreadCount ?? 0) > 0 && (
-                      <span
+                  <div ref={notifRef} style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      aria-label={t('Open notifications', 'فتح الإشعارات')}
+                      aria-expanded={notifOpen}
+                      onClick={() => setNotifOpen((o) => !o)}
+                      style={{ position: 'relative', padding: '0.45rem 0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                      data-navbar-notifications
+                    >
+                      <Bell size={16} />
+                      {(notifData?.unreadCount ?? 0) > 0 && (
+                        <span
+                          style={{
+                            background: '#7657FF',
+                            color: '#fff',
+                            borderRadius: '999px',
+                            fontSize: '0.7rem',
+                            padding: '0.05rem 0.4rem',
+                          }}
+                        >
+                          {notifData.unreadCount}
+                        </span>
+                      )}
+                    </button>
+                    {notifOpen && (
+                      <div
+                        className="card"
                         style={{
-                          background: '#7657FF',
-                          color: '#fff',
-                          borderRadius: '999px',
-                          fontSize: '0.7rem',
-                          padding: '0.05rem 0.4rem',
+                          position: 'absolute',
+                          top: 'calc(100% + 10px)',
+                          insetInlineEnd: 0,
+                          width: 'min(360px, 90vw)',
+                          padding: '0.85rem',
+                          zIndex: 200,
+                          boxShadow: '0 18px 40px rgba(0,0,0,0.22)',
+                          maxHeight: '420px',
+                          overflowY: 'auto',
                         }}
                       >
-                        {notifData.unreadCount}
-                      </span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                          <strong>{t('Notifications', 'الإشعارات')} ({notifData?.unreadCount ?? 0})</strong>
+                          {(notifData?.unreadCount ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                              onClick={async () => {
+                                await api.patch('/notifications/read-all');
+                                queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                              }}
+                            >
+                              {t('Mark all read', 'تحديد الكل كمقروء')}
+                            </button>
+                          )}
+                        </div>
+                        {(notifData?.notifications ?? []).length === 0 ? (
+                          <p style={{ margin: '0.75rem 0', fontSize: '0.84rem', color: 'var(--muted)' }}>
+                            {t('You are all caught up! No notifications yet.', 'لا توجد إشعارات جديدة حالياً.')}
+                          </p>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                            {(notifData?.notifications ?? []).slice(0, 12).map((n: any) => (
+                              <button
+                                key={n.id}
+                                type="button"
+                                onClick={async () => {
+                                  if (!n.isRead) {
+                                    await api.patch(`/notifications/${n.id}/read`).catch(() => {});
+                                    queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                                  }
+                                  setNotifOpen(false);
+                                  if (n.deepLink) navigate(n.deepLink);
+                                }}
+                                style={{
+                                  textAlign: 'start',
+                                  padding: '0.6rem 0.75rem',
+                                  borderRadius: '10px',
+                                  border: '1px solid var(--border)',
+                                  background: n.isRead ? 'transparent' : 'rgba(118,87,255,0.08)',
+                                  color: 'var(--text)',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>
+                                  {lang === 'ar' ? n.titleAr : n.titleEn}
+                                </div>
+                                <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+                                  {lang === 'ar' ? n.bodyAr : n.bodyEn}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </button>
+                  </div>
                   <Link to={getDashboardPathForRole(user.role)} className="btn btn-primary navbar-dashboard">
                     <UserIcon size={16} />
                     <span className="navbar-dashboard-label">{t('Dashboard', 'لوحة التحكم')}</span>

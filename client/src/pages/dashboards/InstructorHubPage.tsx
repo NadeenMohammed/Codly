@@ -39,6 +39,8 @@ interface LessonDraft {
   type: 'VIDEO' | 'CODING' | 'TEXT';
   durationMinutes: string;
   isFreePreview: boolean;
+  videoUrl?: string;
+  videoName?: string;
 }
 
 interface SectionDraft {
@@ -149,10 +151,27 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
     isFree: false,
     price: '49',
     discountPrice: '39',
+    thumbnailUrl: '',
   });
+  const [coursePdfs, setCoursePdfs] = useState<Array<{ id: string; title: string; url: string }>>([]);
   const [objectives, setObjectives] = useState<ObjectiveDraft[]>(createInitialObjectives);
   const [curriculum, setCurriculum] = useState<SectionDraft[]>(createInitialSections);
   const [formError, setFormError] = useState('');
+
+  const handleFileUpload = (file: File | undefined, maxMb: number, onLoaded: (dataUrl: string, fileName: string) => void) => {
+    if (!file) return;
+    if (file.size > maxMb * 1024 * 1024) {
+      showToast(t(`File too large (max ${maxMb}MB).`, `حجم الملف كبير جداً (الحد الأقصى ${maxMb} ميجابايت).`));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onLoaded(reader.result, file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // --- Grading Queue State ---
   const [gradingTab, setGradingTab] = useState<'pending' | 'graded' | 'all'>('pending');
@@ -190,6 +209,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
   const { data, isLoading } = useQuery({
     queryKey: ['instructor-dashboard'],
     queryFn: async () => (await api.get('/instructor/dashboard')).data,
+    refetchInterval: 15000,
     retry: false,
   });
 
@@ -207,6 +227,10 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
   const quizzesList: Record<string, any>[] = data?.quizzes ?? [];
   const assignmentsList: Record<string, any>[] = data?.assignments ?? [];
   const studentEnrollments: Record<string, any>[] = data?.studentEnrollments ?? [];
+  const quizAttemptsList: Record<string, any>[] = data?.quizAttempts ?? [];
+  const allSubmissionsList: Record<string, any>[] = data?.allSubmissions ?? [];
+  const completedStudentsList: Record<string, any>[] = data?.completedStudents ?? [];
+  const [congratsMessageMap, setCongratsMessageMap] = useState<Record<string, string>>({});
   const trendingCourses: Record<string, any>[] =
     homeData?.featuredCourses?.length > 0 ? homeData.featuredCourses.slice(0, 4) : fallbackCourses.slice(0, 4);
 
@@ -313,6 +337,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
           ? Number(courseForm.discountPrice)
           : undefined,
       isFree: courseForm.isFree || Number(courseForm.price) === 0,
+      thumbnailUrl: courseForm.thumbnailUrl || undefined,
       category: matchedCat,
       durationHours: totalHours,
       enrolledCount: 0,
@@ -375,6 +400,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
               type: les.type,
               durationMinutes: Math.max(1, Number(les.durationMinutes) || 15),
               isFreePreview: les.isFreePreview,
+              ...(les.videoUrl ? { videoUrl: les.videoUrl } : {}),
             })),
         }));
 
@@ -399,6 +425,8 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
           numericDiscount !== null && numericDiscount < numericPrice ? numericDiscount : null,
         objectivesEn: cleanedObjectivesEn,
         objectivesAr: cleanedObjectivesAr,
+        thumbnailUrl: courseForm.thumbnailUrl || undefined,
+        coursePdfs: coursePdfs.map((p) => ({ title: p.title, url: p.url })),
         sections: cleanedSections,
       });
       return created;
@@ -418,7 +446,9 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
         isFree: false,
         price: '49',
         discountPrice: '',
+        thumbnailUrl: '',
       });
+      setCoursePdfs([]);
       setObjectives(createInitialObjectives());
       setCurriculum(createInitialSections());
       showToast(
@@ -946,6 +976,44 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                       />
                     </div>
                   </div>
+
+                  {/* Course Cover Image Upload */}
+                  <div style={{ marginTop: '1rem', padding: '0.85rem', borderRadius: '12px', border: '1px dashed var(--border)', background: 'var(--surface-2)' }}>
+                    <label className="courses-filter-label" style={{ display: 'block', marginBottom: '0.5rem' }}>
+                      {t('Course Cover Image (Upload or URL)', 'صورة غلاف الدورة (رفع من الجهاز أو رابط)')}
+                    </label>
+                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <label className="btn btn-outline lp-btn-sm" style={{ cursor: 'pointer' }}>
+                        <Plus size={14} /> {t('Upload Course Image', 'رفع صورة الدورة')}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) =>
+                            handleFileUpload(e.target.files?.[0], 5, (dataUrl) => {
+                              setCourseForm((prev) => ({ ...prev, thumbnailUrl: dataUrl }));
+                              showToast(t('Course image uploaded!', 'تم رفع صورة الدورة!'));
+                            })
+                          }
+                        />
+                      </label>
+                      <input
+                        className="input"
+                        style={{ flex: '1 1 220px' }}
+                        placeholder={t('Or paste image URL (https://...)', 'أو الصق رابط الصورة (https://...)')}
+                        value={courseForm.thumbnailUrl}
+                        onChange={(e) => setCourseForm({ ...courseForm, thumbnailUrl: e.target.value })}
+                      />
+                      {courseForm.thumbnailUrl && (
+                        <img
+                          src={courseForm.thumbnailUrl}
+                          alt="Course preview"
+                          style={{ width: '72px', height: '42px', objectFit: 'cover', borderRadius: '8px', border: '1px solid var(--border)' }}
+                        />
+                      )}
+                    </div>
+                  </div>
+
                 </div>
 
                 {/* Block 2: Category, Difficulty & Pricing */}
@@ -1131,6 +1199,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                       </button>
                     ))}
                   </div>
+
                 </div>
 
                 {/* Block 4: Curriculum Builder (Modules & Lessons) */}
@@ -1236,6 +1305,20 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                                 />
                                 <span>{t('Free', 'معاينة')}</span>
                               </label>
+                              <label className="btn btn-outline lp-btn-sm" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} title={t('Upload Video for this lesson', 'رفع فيديو لهذا الدرس')}>
+                                <Video size={13} /> {les.videoUrl ? t('Video Ready ✓', 'تم الرفع ✓') : t('Upload Video', 'رفع فيديو')}
+                                <input
+                                  type="file"
+                                  accept="video/*"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) =>
+                                    handleFileUpload(e.target.files?.[0], 18, (dataUrl, fileName) => {
+                                      updateLesson(sec.id, les.id, { videoUrl: dataUrl, videoName: fileName });
+                                      showToast(t(`Video "${fileName}" attached!`, `تم إرفاق الفيديو "${fileName}"!`));
+                                    })
+                                  }
+                                />
+                              </label>
                               <button
                                 type="button"
                                 className="inst-icon-remove"
@@ -1257,6 +1340,48 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Course PDFs Attachment Bar */}
+                  <div style={{ marginTop: '1.1rem', padding: '0.9rem', borderRadius: '12px', border: '1px dashed var(--border)', background: 'var(--surface-2)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <div>
+                        <strong style={{ fontSize: '0.9rem' }}>{t('Course PDFs & Study Handouts', 'ملفات PDF والمذكرات التعليمية للدورة')}</strong>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                          {t('Attach PDF workbooks, slides, or cheat sheets directly to this course.', 'أرفق ملفات PDF أو شرائح الشرح مباشرة مع الدورة.')}
+                        </div>
+                      </div>
+                      <label className="btn btn-outline lp-btn-sm" style={{ cursor: 'pointer' }}>
+                        <Plus size={14} /> {t('Add Course PDF', 'إضافة ملف PDF للدورة')}
+                        <input
+                          type="file"
+                          accept=".pdf,application/pdf"
+                          style={{ display: 'none' }}
+                          onChange={(e) =>
+                            handleFileUpload(e.target.files?.[0], 10, (dataUrl, fileName) => {
+                              setCoursePdfs((prev) => [...prev, { id: `pdf-${Date.now()}`, title: fileName, url: dataUrl }]);
+                              showToast(t(`PDF "${fileName}" added!`, `تمت إضافة ملف "${fileName}"!`));
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                    {coursePdfs.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
+                        {coursePdfs.map((pdf) => (
+                          <span key={pdf.id} className="badge badge-cyan" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.35rem 0.65rem' }}>
+                            {pdf.title}
+                            <button
+                              type="button"
+                              onClick={() => setCoursePdfs((prev) => prev.filter((x) => x.id !== pdf.id))}
+                              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 800 }}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1284,6 +1409,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                         : t('Save & Submit for Approval', 'حفظ وإرسال لموافقة الإدارة')}
                     </button>
                   </div>
+
                 </div>
               </form>
 
@@ -1314,6 +1440,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                       <span>{t('Lessons', 'دروس')}</span>
                     </div>
                   </div>
+
                 </div>
 
                 <div className="card" style={{ padding: '1.25rem', borderRadius: '16px' }}>
@@ -1607,6 +1734,69 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                 })}
               </div>
             )}
+
+            {/* Students Who Completed Instructor Courses — Send Certificate or Congrats */}
+            <div className="card" style={{ marginTop: '1.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>
+                    <Award size={18} style={{ verticalAlign: 'middle', color: '#25D9C3' }} />{' '}
+                    {t('Students Who Finished Your Courses', 'الطلاب الذين أتموا دوراتك')} ({completedStudentsList.length})
+                  </h3>
+                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.84rem', color: 'var(--muted)' }}>
+                    {t('Send an official completion certificate or a personalized congratulations message.', 'أرسل شهادة إتمام رسمية أو رسالة تهنئة مخصصة للطالب.')}
+                  </p>
+                </div>
+              </div>
+              {completedStudentsList.length === 0 ? (
+                <p style={{ color: 'var(--muted)', margin: 0 }}>
+                  {t('No students have reached 100% completion yet.', 'لم يصل أي طالب إلى نسبة إتمام 100% بعد.')}
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {completedStudentsList.map((item: any) => {
+                    const key = `${item.courseId}-${item.userId}`;
+                    return (
+                      <div key={key} style={{ padding: '0.85rem', borderRadius: '12px', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <div>
+                          <strong>{item.user?.profile?.displayName || item.user?.email}</strong>
+                          <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+                            {lang === 'ar' ? item.course?.titleAr : item.course?.titleEn} • 100% {t('Completed', 'مكتمل')}
+                            {item.certificate ? ` • ${t('Cert:', 'الشهادة:')} ${item.certificate.certificateCode}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
+                          <input
+                            className="input"
+                            style={{ maxWidth: '240px', padding: '0.4rem 0.65rem', fontSize: '0.82rem' }}
+                            placeholder={t('Optional congrats note...', 'رسالة تهنئة اختيارية...')}
+                            value={congratsMessageMap[key] || ''}
+                            onChange={(e) => setCongratsMessageMap({ ...congratsMessageMap, [key]: e.target.value })}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-mint lp-btn-sm"
+                            onClick={async () => {
+                              await api.post(`/instructor/courses/${item.courseId}/congratulate`, {
+                                userId: item.userId,
+                                messageEn: congratsMessageMap[key] || undefined,
+                                messageAr: congratsMessageMap[key] || undefined,
+                                issueCertificate: true,
+                              });
+                              setCongratsMessageMap({ ...congratsMessageMap, [key]: '' });
+                              queryClient.invalidateQueries({ queryKey: ['instructor-dashboard'] });
+                              showToast(t('Certificate & Congrats message sent!', 'تم إرسال الشهادة ورسالة التهنئة للطالب!'));
+                            }}
+                          >
+                            <Award size={14} /> {item.certificate ? t('Send Congrats', 'إرسال تهنئة') : t('Issue Cert & Congrats', 'إصدار شهادة وتهنئة')}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1781,6 +1971,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
 
         {/* TAB: QUIZZES, ASSIGNMENTS & MATERIALS */}
         {section === 'assessments' && (
+          <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
             <div className="card">
               <h2 style={{ marginTop: 0 }}>{t('Create Assignment', 'إنشاء واجب جديد')}</h2>
@@ -2028,20 +2219,135 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                   value={resourceForm.title}
                   onChange={(e) => setResourceForm({ ...resourceForm, title: e.target.value })}
                 />
-                <input
-                  className="input"
-                  required
-                  type="url"
-                  placeholder="https://..."
-                  value={resourceForm.url}
-                  onChange={(e) => setResourceForm({ ...resourceForm, url: e.target.value })}
-                />
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <label className="btn btn-outline lp-btn-sm" style={{ cursor: 'pointer' }}>
+                    <Plus size={14} /> {t('Upload File (PDF/Video)', 'رفع ملف من الجهاز')}
+                    <input
+                      type="file"
+                      accept=".pdf,application/pdf,video/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) =>
+                        handleFileUpload(e.target.files?.[0], 18, (dataUrl, fileName) => {
+                          setResourceForm((p) => ({
+                            ...p,
+                            title: p.title || fileName,
+                            url: dataUrl,
+                            type: fileName.toLowerCase().endsWith('.pdf') ? 'PDF' : 'VIDEO',
+                          }));
+                          showToast(t(`File "${fileName}" ready to attach!`, `الملف "${fileName}" جاهز للإرفاق!`));
+                        })
+                      }
+                    />
+                  </label>
+                  <input
+                    className="input"
+                    required
+                    type="text"
+                    style={{ flex: '1 1 180px' }}
+                    placeholder={t('Or paste URL (https://...)', 'أو الصق رابط (https://...)')}
+                    value={resourceForm.url}
+                    onChange={(e) => setResourceForm({ ...resourceForm, url: e.target.value })}
+                  />
+                </div>
                 <button type="submit" className="btn btn-primary">
                   {t('Attach Material', 'إرفاق المادة التعليمية')}
                 </button>
               </form>
             </div>
           </div>
+          <div className="grid-2" style={{ marginTop: '1.25rem' }}>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>
+                {t('Live Student Quiz Attempts', 'محاولات حل الاختبارات المباشرة')} ({quizAttemptsList.length})
+              </h3>
+              {quizAttemptsList.length === 0 ? (
+                <p style={{ color: 'var(--muted)', margin: 0 }}>
+                  {t('When students solve your quizzes, their scores and status appear here immediately.', 'عند قيام أي طالب بحل الاختبار، ستظهر نتيجته هنا مباشرة.')}
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('Student', 'الطالب')}</th>
+                        <th>{t('Quiz / Course', 'الاختبار / الدورة')}</th>
+                        <th>{t('Score', 'الدرجة')}</th>
+                        <th>{t('Date', 'التاريخ')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {quizAttemptsList.map((qa: any) => (
+                        <tr key={qa.id}>
+                          <td><strong>{qa.user?.profile?.displayName || qa.user?.email}</strong></td>
+                          <td>
+                            <div>{lang === 'ar' ? qa.quiz?.titleAr : qa.quiz?.titleEn}</div>
+                            <small style={{ color: 'var(--muted)' }}>{lang === 'ar' ? qa.quiz?.course?.titleAr : qa.quiz?.course?.titleEn}</small>
+                          </td>
+                          <td>
+                            <span className={`badge ${qa.passed ? 'badge-mint' : 'badge-amber'}`}>
+                              {Math.round(qa.scorePct)}% {qa.passed ? t('PASSED', 'ناجح') : t('RETRY', 'إعادة')}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>{new Date(qa.startedAt).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <h3 style={{ margin: 0 }}>
+                  {t('Student Assignment Submissions', 'تسليمات واجبات الطلاب')} ({allSubmissionsList.length})
+                </h3>
+                <button type="button" className="btn btn-outline lp-btn-sm" onClick={() => setSection('grading')}>
+                  {t('Open Grading Queue', 'فتح قائمة التصحيح')}
+                </button>
+              </div>
+              {allSubmissionsList.length === 0 ? (
+                <p style={{ color: 'var(--muted)', margin: 0 }}>
+                  {t('When students submit assignments, they appear here automatically.', 'عند تسليم أي طالب للواجب، سيظهر هنا تلقائياً.')}
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('Student', 'الطالب')}</th>
+                        <th>{t('Assignment', 'الواجب')}</th>
+                        <th>{t('Status / Grade', 'الحالة / الدرجة')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allSubmissionsList.map((sub: any) => (
+                        <tr key={sub.id}>
+                          <td><strong>{sub.user?.profile?.displayName || sub.user?.email}</strong></td>
+                          <td>
+                            <div>{lang === 'ar' ? sub.assignment?.titleAr : sub.assignment?.titleEn}</div>
+                            {sub.repoOrLinkUrl && (
+                              <a href={sub.repoOrLinkUrl} target="_blank" rel="noreferrer" style={{ fontSize: '0.76rem', color: '#7657FF' }}>
+                                {sub.repoOrLinkUrl}
+                              </a>
+                            )}
+                          </td>
+                          <td>
+                            {sub.status === 'GRADED' ? (
+                              <span className="badge badge-mint">{sub.grade?.score ?? 0}/{sub.assignment?.maxScore || 100}</span>
+                            ) : (
+                              <span className="badge badge-amber">{t('PENDING GRADE', 'بانتظار التصحيح')}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+          </>
         )}
 
         {/* TAB: STUDENTS & ANNOUNCEMENTS */}

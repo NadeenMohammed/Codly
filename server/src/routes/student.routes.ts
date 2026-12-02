@@ -257,7 +257,7 @@ studentRouter.post('/quizzes/:quizId/submit', async (req, res, next) => {
     const userId = req.user!.id;
     const quiz = await prisma.quiz.findUnique({
       where: { id: req.params.quizId },
-      include: { questions: { include: { options: true } } },
+      include: { questions: { include: { options: true } }, course: true },
     });
     if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
 
@@ -318,6 +318,16 @@ studentRouter.post('/quizzes/:quizId/submit', async (req, res, next) => {
         });
       }
     }
+
+    await dispatchNotification(prisma, {
+      userId: quiz.course.instructorId,
+      type: 'NEW_QUIZ_ATTEMPT',
+      titleEn: `Quiz Solved: ${quiz.titleEn}`,
+      titleAr: `تم حل الاختبار: ${quiz.titleAr}`,
+      bodyEn: `A student completed "${quiz.titleEn}" with score ${scorePct}%.`,
+      bodyAr: `أتم طالب اختبار "${quiz.titleAr}" بنسبة ${scorePct}%.`,
+      deepLink: `/instructor?section=assessments`,
+    });
 
     res.status(201).json({ attempt, examCertificate });
   } catch (err) {
