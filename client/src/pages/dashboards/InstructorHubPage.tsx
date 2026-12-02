@@ -154,9 +154,63 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
     thumbnailUrl: '',
   });
   const [coursePdfs, setCoursePdfs] = useState<Array<{ id: string; title: string; url: string }>>([]);
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [objectives, setObjectives] = useState<ObjectiveDraft[]>(createInitialObjectives);
   const [curriculum, setCurriculum] = useState<SectionDraft[]>(createInitialSections);
   const [formError, setFormError] = useState('');
+
+  const startEditingCourse = (course: Record<string, any>) => {
+    setEditingCourseId(course.id);
+    setCourseForm({
+      titleEn: course.titleEn || '',
+      titleAr: course.titleAr || '',
+      subtitleEn: course.subtitleEn || '',
+      subtitleAr: course.subtitleAr || '',
+      descriptionEn: course.descriptionEn || '',
+      descriptionAr: course.descriptionAr || '',
+      categoryId: course.categoryId || categories[0]?.id || '',
+      level: course.level || 'INTERMEDIATE',
+      isFree: Boolean(course.isFree),
+      price: String(course.price ?? 0),
+      discountPrice: course.discountPrice ? String(course.discountPrice) : '',
+      thumbnailUrl: course.thumbnailUrl || '',
+    });
+    const objEn: string[] = Array.isArray(course.objectivesEn) ? course.objectivesEn : [];
+    const objAr: string[] = Array.isArray(course.objectivesAr) ? course.objectivesAr : [];
+    if (objEn.length > 0 || objAr.length > 0) {
+      const len = Math.max(objEn.length, objAr.length);
+      setObjectives(
+        Array.from({ length: len }, (_, i) => ({
+          id: `obj-edit-${i}`,
+          en: objEn[i] || '',
+          ar: objAr[i] || '',
+        }))
+      );
+    }
+    if (Array.isArray(course.sections) && course.sections.length > 0) {
+      setCurriculum(
+        course.sections.map((sec: any) => ({
+          id: sec.id || `sec-${Date.now()}`,
+          titleEn: sec.titleEn || '',
+          titleAr: sec.titleAr || '',
+          lessons: (sec.lessons || []).map((les: any) => ({
+            id: les.id || `les-${Date.now()}`,
+            titleEn: les.titleEn || '',
+            titleAr: les.titleAr || '',
+            type: les.type || 'VIDEO',
+            durationMinutes: String(Math.max(1, Math.round((les.durationSeconds || 900) / 60))),
+            isFreePreview: Boolean(les.isFreePreview),
+            videoUrl: les.videoUrl || '',
+          })),
+        }))
+      );
+    }
+    const existingPdfs = (course.sections?.[0]?.lessons?.[0]?.resources || [])
+      .filter((r: any) => r.type === 'PDF')
+      .map((r: any) => ({ id: r.id, title: r.title, url: r.url }));
+    setCoursePdfs(existingPdfs);
+    setSection('create');
+  };
 
   const handleFileUpload = (file: File | undefined, maxMb: number, onLoaded: (dataUrl: string, fileName: string) => void) => {
     if (!file) return;
@@ -231,6 +285,21 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
   const allSubmissionsList: Record<string, any>[] = data?.allSubmissions ?? [];
   const completedStudentsList: Record<string, any>[] = data?.completedStudents ?? [];
   const [congratsMessageMap, setCongratsMessageMap] = useState<Record<string, string>>({});
+  const [chatCourseId, setChatCourseId] = useState('');
+  const [instructorChatInput, setInstructorChatInput] = useState('');
+
+  useEffect(() => {
+    if (myCourses.length > 0 && !chatCourseId) {
+      setChatCourseId(myCourses[0].id);
+    }
+  }, [myCourses, chatCourseId]);
+
+  const instructorChatQuery = useQuery({
+    queryKey: ['course-chat', chatCourseId],
+    queryFn: async () => (await api.get(`/instructor/courses/${chatCourseId}/chat`)).data,
+    enabled: Boolean(chatCourseId) && section === 'students',
+    refetchInterval: 4000,
+  });
   const trendingCourses: Record<string, any>[] =
     homeData?.featuredCourses?.length > 0 ? homeData.featuredCourses.slice(0, 4) : fallbackCourses.slice(0, 4);
 
@@ -410,7 +479,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
           ? Math.max(0, Number(courseForm.discountPrice))
           : null;
 
-      const { data: created } = await api.post('/instructor/courses', {
+      const payload = {
         titleEn: courseForm.titleEn.trim(),
         titleAr: courseForm.titleAr.trim() || courseForm.titleEn.trim(),
         subtitleEn: courseForm.subtitleEn.trim(),
@@ -428,12 +497,19 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
         thumbnailUrl: courseForm.thumbnailUrl || undefined,
         coursePdfs: coursePdfs.map((p) => ({ title: p.title, url: p.url })),
         sections: cleanedSections,
-      });
-      return created;
+      };
+      const { data: saved } = editingCourseId
+        ? await api.patch(`/instructor/courses/${editingCourseId}`, payload)
+        : await api.post('/instructor/courses', payload);
+      return saved;
     },
     onSuccess: () => {
+      const wasEditing = Boolean(editingCourseId);
+      setEditingCourseId(null);
       queryClient.invalidateQueries({ queryKey: ['instructor-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+      queryClient.invalidateQueries({ queryKey: ['public-home'] });
+      queryClient.invalidateQueries({ queryKey: ['public-courses-all'] });
       setCourseForm({
         titleEn: '',
         titleAr: '',
@@ -452,10 +528,12 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
       setObjectives(createInitialObjectives());
       setCurriculum(createInitialSections());
       showToast(
-        t(
-          'Course saved & sent for Admin approval! It will go live once approved.',
-          'تم حفظ الدورة وإرسالها لموافقة الإدارة! ستظهر على الموقع فور اعتمادها.'
-        )
+        wasEditing
+          ? t('Course updated live!', 'تم تحديث الدورة بنجاح!')
+          : t(
+              'Course saved & sent for Admin approval! It will go live once approved.',
+              'تم حفظ الدورة وإرسالها لموافقة الإدارة! ستظهر على الموقع فور اعتمادها.'
+            )
       );
       setSearchParams({});
     },
@@ -823,9 +901,19 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                   <div key={course.id} className="inst-course-card-wrap">
                     <div className="inst-course-status-bar">
                       {renderCourseStatusPill(course.status)}
-                      <span className="inst-course-meta-mini">
-                        {course.sections?.length ?? course._count?.sections ?? 0} {t('modules', 'وحدات')}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span className="inst-course-meta-mini">
+                          {course.sections?.length ?? course._count?.sections ?? 0} {t('modules', 'وحدات')}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline lp-btn-sm"
+                          style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
+                          onClick={() => startEditingCourse(course)}
+                        >
+                          {t('Edit Course', 'تعديل الدورة')}
+                        </button>
+                      </div>
                     </div>
                     <CourseCard course={course} />
                   </div>
@@ -2454,6 +2542,92 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                 />
                 <button type="submit" className="btn btn-primary">
                   {t('Send to All Enrolled Students', 'إرسال لجميع الطلاب المسجلين')}
+                </button>
+              </form>
+            </div>
+
+            {/* Live Chat with Students */}
+            <div className="card" style={{ gridColumn: '1 / -1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <h2 style={{ margin: 0 }}>
+                  {t('Live Chat with Students', 'الدردشة المباشرة مع الطلاب')}{' '}
+                  <span className="badge badge-mint" style={{ fontSize: '0.72rem', verticalAlign: 'middle' }}>LIVE</span>
+                </h2>
+                <select
+                  className="select"
+                  style={{ width: 'auto', minWidth: '240px' }}
+                  value={chatCourseId}
+                  onChange={(e) => setChatCourseId(e.target.value)}
+                >
+                  {myCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'ar' ? c.titleAr : c.titleEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div
+                style={{
+                  maxHeight: '280px',
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.55rem',
+                  padding: '0.85rem',
+                  borderRadius: '12px',
+                  background: 'var(--surface-2)',
+                  border: '1px solid var(--border)',
+                  marginBottom: '0.85rem',
+                }}
+              >
+                {(instructorChatQuery.data?.messages ?? []).length === 0 ? (
+                  <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.85rem' }}>
+                    {t('No live chat messages in this course yet.', 'لا توجد رسائل دردشة في هذه الدورة بعد.')}
+                  </p>
+                ) : (
+                  (instructorChatQuery.data?.messages ?? []).map((msg: any) => {
+                    const isMe = msg.user?.id === user?.id;
+                    return (
+                      <div
+                        key={msg.id}
+                        style={{
+                          alignSelf: isMe ? 'flex-end' : 'flex-start',
+                          maxWidth: '75%',
+                          padding: '0.55rem 0.8rem',
+                          borderRadius: '12px',
+                          fontSize: '0.85rem',
+                          background: isMe ? '#7657FF' : 'var(--surface)',
+                          color: isMe ? '#fff' : 'var(--text)',
+                          border: isMe ? 'none' : '1px solid var(--border)',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.72rem', opacity: 0.8, fontWeight: 700, marginBottom: '0.2rem' }}>
+                          {msg.user?.profile?.displayName || msg.user?.email} · {new Date(msg.createdAt).toLocaleTimeString()}
+                        </div>
+                        <div>{msg.body}</div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!chatCourseId || !instructorChatInput.trim()) return;
+                  await api.post(`/instructor/courses/${chatCourseId}/chat`, { body: instructorChatInput.trim() });
+                  setInstructorChatInput('');
+                  queryClient.invalidateQueries({ queryKey: ['course-chat', chatCourseId] });
+                }}
+                style={{ display: 'flex', gap: '0.6rem' }}
+              >
+                <input
+                  className="input"
+                  placeholder={t('Reply to students in real-time...', 'اكتب ردك للطلاب مباشرة...')}
+                  value={instructorChatInput}
+                  onChange={(e) => setInstructorChatInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary">
+                  {t('Send', 'إرسال')}
                 </button>
               </form>
             </div>

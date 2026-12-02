@@ -32,8 +32,35 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="container" style={{ padding: '4rem 1.25rem', maxWidth: '640px', textAlign: 'center' }}>
+          <div className="card">
+            <h2>Something went wrong</h2>
+            <p style={{ color: 'var(--muted)' }}>{this.state.message}</p>
+            <button type="button" className="btn btn-primary" onClick={() => { this.setState({ hasError: false, message: '' }); window.location.href = '/'; }}>
+              Return Home
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
+    <AppErrorBoundary>
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Navbar />
       <main style={{ flex: 1 }}>
@@ -162,5 +189,6 @@ export default function App() {
       <Footer />
       <AiAssistantWidget />
     </div>
+    </AppErrorBoundary>
   );
 }

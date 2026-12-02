@@ -72,7 +72,7 @@ interface PlatformContextValue {
   setTheme: (t: 'light' | 'dark') => void;
   t: (en: string, ar: string) => string;
   showToast: (msg: string) => void;
-  login: (email: string, password: string) => Promise<PlatformUser>;
+  login: (email: string, password: string, twoFactorCode?: string) => Promise<PlatformUser>;
   register: (payload: Record<string, string>) => Promise<RegistrationResult>;
   updateLocalProfile: (patch: Partial<NonNullable<PlatformUser['profile']>>) => void;
   logout: () => void;
@@ -210,6 +210,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       queryClient.invalidateQueries({ queryKey: ['admin-accounts'] });
     });
 
+    socket.on('chat:message', () => {
+      queryClient.invalidateQueries({ queryKey: ['course-chat'] });
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -252,10 +256,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const t = (en: string, ar: string) => (lang === 'ar' ? ar : en);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, twoFactorCode?: string) => {
     sessionStorage.removeItem('codly_demo_role');
     sessionStorage.removeItem(DEMO_USER_STORAGE_KEY);
-    const { data } = await api.post('/auth/login', { email, password });
+    const { data } = await api.post('/auth/login', {
+      email,
+      password,
+      ...(twoFactorCode ? { twoFactorCode } : {}),
+    });
+    if (data?.requiresTwoFactor) {
+      const err: any = new Error(data.message || 'Two-factor code required');
+      err.requiresTwoFactor = true;
+      throw err;
+    }
+    if (!data || typeof data !== 'object' || !data.accessToken || !data.user) {
+      throw new Error('Authentication API is unavailable on this deployment. Please check API configuration.');
+    }
     sessionStorage.setItem('codly_access_token', data.accessToken);
     sessionStorage.setItem('codly_refresh_token', data.refreshToken);
     setUser(data.user);

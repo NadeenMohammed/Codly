@@ -8513,14 +8513,29 @@ html[dir='rtl'] .adm-search-box input {
 }
 
 .inst-lesson-builder-row {
-  display: grid;
-  grid-template-columns: 36px 1.4fr 1.4fr 110px 80px auto 32px;
-  gap: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
   align-items: center;
-  padding: 0.55rem 0.75rem;
+  padding: 0.65rem 0.75rem;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+.inst-lesson-builder-row > .input:not(.inst-lesson-dur-in) {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.inst-lesson-type-sel {
+  width: 115px;
+  flex: 0 0 115px;
+}
+
+.inst-lesson-dur-in {
+  width: 68px;
+  flex: 0 0 68px;
 }
 
 .inst-lesson-num {

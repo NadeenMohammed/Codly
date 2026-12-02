@@ -121,6 +121,8 @@ export const LoginPage: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -130,11 +132,21 @@ export const LoginPage: React.FC = () => {
     setError('');
     setSubmitting(true);
     try {
-      const user = await login(email, password);
+      const user = await login(email, password, needsTwoFactor ? twoFactorCode : undefined);
       showToast(t('Signed in to CODLY', 'تم تسجيل الدخول إلى كودلي بنجاح'));
-      navigate(redirectTarget && redirectTarget.startsWith('/') ? redirectTarget : getDashboardPathForRole(user.role));
+      const targetPath = redirectTarget && redirectTarget.startsWith('/') ? redirectTarget : getDashboardPathForRole(user?.role || 'STUDENT');
+      navigate(targetPath);
     } catch (err: any) {
-      setError(err.response?.data?.error || t('Invalid email or password. Please try again.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'));
+      if (err?.requiresTwoFactor) {
+        setNeedsTwoFactor(true);
+        setError(t('Enter your 6-digit Two-Factor Authentication code.', 'أدخل رمز المصادقة الثنائية المكون من 6 أرقام.'));
+      } else {
+        setError(
+          err.response?.data?.error ||
+            err.message ||
+            t('Invalid email or password. Please try again.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.')
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -207,6 +219,24 @@ export const LoginPage: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {needsTwoFactor && (
+              <div className="auth-field">
+                <label htmlFor="login-2fa">{t('2FA Verification Code (6 digits)', 'رمز التحقق الثنائي (6 أرقام)')}</label>
+                <div className="auth-input-wrap">
+                  <Lock size={16} className="auth-input-icon" aria-hidden="true" />
+                  <input
+                    id="login-2fa"
+                    type="text"
+                    required
+                    maxLength={6}
+                    placeholder="123456"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
 
             <button type="submit" className="btn btn-primary auth-submit-btn" disabled={submitting}>
               {submitting ? (

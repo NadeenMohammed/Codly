@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { requireAuth, requireCourseAccess, requireRoles } from '../middleware/rbac.middleware.js';
 import { dispatchNotification, emitGlobal } from '../services/realtime.service.js';
-import { issueTypedCertificate } from '../services/lms.service.js';
+import { getCourseLiveChat, issueTypedCertificate, postCourseLiveChatMessage } from '../services/lms.service.js';
 
 export const instructorRouter = Router();
 instructorRouter.use(requireAuth, requireRoles('INSTRUCTOR', 'TEACHING_ASSISTANT', 'ADMIN'));
@@ -342,6 +342,113 @@ instructorRouter.post('/courses', requireRoles('INSTRUCTOR', 'ADMIN'), async (re
 
     emitGlobal('catalog:updated', { courseId: course.id, status: 'PENDING_APPROVAL' });
     res.status(201).json({ course });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.patch('/courses/:courseId', requireCourseAccess, async (req, res, next) => {
+  try {
+    const courseId = req.params.courseId.toString();
+    const {
+      titleEn,
+      titleAr,
+      subtitleEn,
+      subtitleAr,
+      descriptionEn,
+      descriptionAr,
+      categoryId,
+      level,
+      price,
+      discountPrice,
+      isFree,
+      thumbnailUrl,
+      objectivesEn,
+      objectivesAr,
+      coursePdfs,
+      sections,
+    } = req.body;
+
+    const numericPrice = isFree ? 0 : price !== undefined ? Math.max(0, Number(price) || 0) : undefined;
+    const numericDiscount =
+      isFree
+        ? null
+        : discountPrice !== undefined && discountPrice !== '' && discountPrice !== null && Number(discountPrice) > 0
+          ? Number(discountPrice)
+          : discountPrice === '' || discountPrice === null
+            ? null
+            : undefined;
+
+    const updated = await prisma.course.update({
+      where: { id: courseId },
+      data: {
+        ...(titleEn ? { titleEn: String(titleEn).trim() } : {}),
+        ...(titleAr ? { titleAr: String(titleAr).trim() } : {}),
+        ...(subtitleEn !== undefined ? { subtitleEn: String(subtitleEn).trim() } : {}),
+        ...(subtitleAr !== undefined ? { subtitleAr: String(subtitleAr).trim() } : {}),
+        ...(descriptionEn !== undefined ? { descriptionEn: String(descriptionEn).trim() } : {}),
+        ...(descriptionAr !== undefined ? { descriptionAr: String(descriptionAr).trim() } : {}),
+        ...(categoryId ? { categoryId: String(categoryId) } : {}),
+        ...(level ? { level } : {}),
+        ...(numericPrice !== undefined ? { price: numericPrice } : {}),
+        ...(numericDiscount !== undefined ? { discountPrice: numericDiscount } : {}),
+        ...(isFree !== undefined ? { isFree: Boolean(isFree || numericPrice === 0) } : {}),
+        ...(thumbnailUrl !== undefined ? { thumbnailUrl: thumbnailUrl ? String(thumbnailUrl) : null } : {}),
+        ...(Array.isArray(objectivesEn) ? { objectivesEn } : {}),
+        ...(Array.isArray(objectivesAr) ? { objectivesAr } : {}),
+      },
+    });
+
+    if (Array.isArray(sections) && sections.length > 0) {
+      await prisma.courseSection.deleteMany({ where: { courseId } });
+      const validLessonTypes = new Set(['VIDEO', 'CODING', 'TEXT']);
+      for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+        const sec = sections[sIdx];
+        if (!sec || !String(sec.titleEn || '').trim()) continue;
+        const rawLessons = Array.isArray(sec.lessons) && sec.lessons.length > 0 ? sec.lessons : [
+          { titleEn: 'Module Introduction', titleAr: 'مقدمة الوحدة', type: 'VIDEO', durationMinutes: 15, isFreePreview: sIdx === 0 },
+        ];
+        await prisma.courseSection.create({
+          data: {
+            courseId,
+            titleEn: String(sec.titleEn).trim(),
+            titleAr: String(sec.titleAr || sec.titleEn).trim(),
+            position: sIdx + 1,
+            lessons: {
+              create: rawLessons
+                .filter((les: any) => les && String(les.titleEn || '').trim())
+                .map((les: any, lIdx: number) => ({
+                  titleEn: String(les.titleEn).trim(),
+                  titleAr: String(les.titleAr || les.titleEn).trim(),
+                  type: validLessonTypes.has(String(les.type).toUpperCase())
+                    ? (String(les.type).toUpperCase() as 'VIDEO' | 'CODING' | 'TEXT')
+                    : 'VIDEO',
+                  position: lIdx + 1,
+                  durationSeconds: Math.max(60, Math.round((Number(les.durationMinutes) || 15) * 60)),
+                  isFreePreview: Boolean(les.isFreePreview),
+                  ...(les.videoUrl ? { videoUrl: String(les.videoUrl) } : {}),
+                  ...(sIdx === 0 && lIdx === 0 && Array.isArray(coursePdfs) && coursePdfs.length > 0
+                    ? {
+                        resources: {
+                          create: coursePdfs
+                            .filter((p: any) => p && p.title && p.url)
+                            .map((p: any) => ({
+                              title: String(p.title),
+                              url: String(p.url),
+                              type: 'PDF',
+                            })),
+                        },
+                      }
+                    : {}),
+                })),
+            },
+          },
+        });
+      }
+    }
+
+    emitGlobal('catalog:updated', { courseId: updated.id, status: updated.status });
+    res.json({ course: updated });
   } catch (err) {
     next(err);
   }
@@ -731,6 +838,31 @@ instructorRouter.post('/courses/:courseId/congratulate', requireCourseAccess, as
     });
 
     res.status(201).json({ certificate, congratulated: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.get('/courses/:courseId/chat', requireCourseAccess, async (req, res, next) => {
+  try {
+    const messages = await getCourseLiveChat(req.params.courseId.toString());
+    res.json({ messages });
+  } catch (err) {
+    next(err);
+  }
+});
+
+instructorRouter.post('/courses/:courseId/chat', requireCourseAccess, async (req, res, next) => {
+  try {
+    const body = String(req.body.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Message body is required' });
+    const message = await postCourseLiveChatMessage({
+      courseId: req.params.courseId.toString(),
+      senderId: req.user!.id,
+      body,
+    });
+    if (!message) return res.status(404).json({ error: 'Course not found' });
+    res.status(201).json({ message });
   } catch (err) {
     next(err);
   }

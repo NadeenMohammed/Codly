@@ -856,10 +856,18 @@ export const CoursePlayerPage: React.FC = () => {
   const [quizAnswers, setQuizAnswers] = useState<Record<string, { optionId?: string }>>({});
   const [contactSubject, setContactSubject] = useState('');
   const [contactMessage, setContactMessage] = useState('');
+  const [chatInput, setChatInput] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['course-player', slug],
     queryFn: async () => (await api.get(`/student/learn/${slug}`)).data,
+  });
+
+  const liveChatQuery = useQuery({
+    queryKey: ['course-chat', data?.course?.id],
+    queryFn: async () => (await api.get(`/student/courses/${data.course.id}/chat`)).data,
+    enabled: Boolean(data?.course?.id),
+    refetchInterval: 4000,
   });
 
   const completeLessonMutation = useMutation({
@@ -1350,9 +1358,82 @@ export const CoursePlayerPage: React.FC = () => {
             </div>
           )}
 
+          {/* Live Chat with Instructor */}
+          <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+            <h4 style={{ margin: '0 0 0.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{t('Live Chat with Instructor', 'الدردشة المباشرة مع المدرس')}</span>
+              <span className="badge badge-mint" style={{ fontSize: '0.68rem' }}>LIVE</span>
+            </h4>
+            <div
+              style={{
+                maxHeight: '220px',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.45rem',
+                padding: '0.6rem',
+                borderRadius: '10px',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                marginBottom: '0.6rem',
+              }}
+            >
+              {(liveChatQuery.data?.messages ?? []).length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--muted)' }}>
+                  {t('Start a live conversation with your instructor...', 'ابدأ محادثة مباشرة مع مدرس الدورة...')}
+                </p>
+              ) : (
+                (liveChatQuery.data?.messages ?? []).map((msg: any) => {
+                  const isMe = msg.user?.id === user?.id;
+                  const isInst = msg.user?.role === 'INSTRUCTOR' || msg.user?.id === course?.instructorId;
+                  return (
+                    <div
+                      key={msg.id}
+                      style={{
+                        alignSelf: isMe ? 'flex-end' : 'flex-start',
+                        maxWidth: '88%',
+                        padding: '0.45rem 0.65rem',
+                        borderRadius: '10px',
+                        fontSize: '0.8rem',
+                        background: isMe ? '#7657FF' : isInst ? 'rgba(37,217,195,0.16)' : 'var(--surface)',
+                        color: isMe ? '#fff' : 'var(--text)',
+                        border: isMe ? 'none' : '1px solid var(--border)',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.7rem', opacity: 0.85, fontWeight: 700, marginBottom: '0.15rem' }}>
+                        {msg.user?.profile?.displayName || msg.user?.email} {isInst ? `(${t('Instructor', 'المدرب')})` : ''}
+                      </div>
+                      <div>{msg.body}</div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!course?.id || !chatInput.trim()) return;
+                await api.post(`/student/courses/${course.id}/chat`, { body: chatInput.trim() });
+                setChatInput('');
+                queryClient.invalidateQueries({ queryKey: ['course-chat', course.id] });
+              }}
+              style={{ display: 'flex', gap: '0.45rem' }}
+            >
+              <input
+                className="input"
+                placeholder={t('Type a message...', 'اكتب رسالتك المباشرة...')}
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary lp-btn-sm">
+                <Send size={13} />
+              </button>
+            </form>
+          </div>
+
           {/* Contact Instructor */}
           <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
-            <h4 style={{ margin: '0 0 0.6rem' }}>{t('Contact Instructor', 'التواصل مع المدرس')}</h4>
+            <h4 style={{ margin: '0 0 0.6rem' }}>{t('Direct Support Ticket to Instructor', 'رسالة رسمية للمدرس')}</h4>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { requireAuth } from '../middleware/rbac.middleware.js';
-import { issueTypedCertificate, syncCourseProgressAndCertificate } from '../services/lms.service.js';
+import { getCourseLiveChat, issueTypedCertificate, postCourseLiveChatMessage, syncCourseProgressAndCertificate } from '../services/lms.service.js';
 import { dispatchNotification } from '../services/realtime.service.js';
 
 export const studentRouter = Router();
@@ -456,6 +456,31 @@ studentRouter.post('/courses/:courseId/message-instructor', async (req, res, nex
     });
 
     res.status(201).json({ sent: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+studentRouter.get('/courses/:courseId/chat', async (req, res, next) => {
+  try {
+    const messages = await getCourseLiveChat(req.params.courseId.toString());
+    res.json({ messages });
+  } catch (err) {
+    next(err);
+  }
+});
+
+studentRouter.post('/courses/:courseId/chat', async (req, res, next) => {
+  try {
+    const body = String(req.body.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Message body is required' });
+    const message = await postCourseLiveChatMessage({
+      courseId: req.params.courseId.toString(),
+      senderId: req.user!.id,
+      body,
+    });
+    if (!message) return res.status(404).json({ error: 'Course not found' });
+    res.status(201).json({ message });
   } catch (err) {
     next(err);
   }

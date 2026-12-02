@@ -42,6 +42,38 @@ const categoryIconMap: Record<string, React.ReactNode> = {
 
 export const Navbar: React.FC = () => {
   const { user, lang, setLang, theme, setTheme, t, logout } = usePlatform();
+
+  const resolveNotificationRoute = (n: Record<string, any>): string => {
+    const raw = String(n.deepLink || '').trim();
+    if (raw === '/instructor/submissions') return '/instructor?section=grading';
+    if (raw) return raw;
+    switch (n.type) {
+      case 'NEW_ENROLLMENT':
+        return '/instructor?section=students';
+      case 'NEW_SUBMISSION':
+        return '/instructor?section=grading';
+      case 'NEW_QUIZ_ATTEMPT':
+        return '/instructor?section=assessments';
+      case 'STUDENT_MESSAGE':
+      case 'LIVE_CHAT_MESSAGE':
+        return user?.role === 'INSTRUCTOR' || user?.role === 'TEACHING_ASSISTANT' ? '/instructor?section=students' : '/student';
+      case 'COURSE_APPROVED':
+      case 'COURSE_REJECTED':
+        return '/instructor';
+      case 'CERTIFICATE_ISSUED':
+      case 'CONGRATS_GRADUATION':
+        return '/student?section=certificates';
+      case 'NEW_ASSIGNMENT':
+      case 'NEW_QUIZ':
+      case 'UPCOMING_LIVE_SESSION':
+        return '/student';
+      case 'COURSE_AWAITING_APPROVAL':
+      case 'NEW_ACCOUNT_REGISTERED':
+        return '/admin';
+      default:
+        return getDashboardPathForRole(user?.role || 'STUDENT');
+    }
+  };
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -441,7 +473,7 @@ export const Navbar: React.FC = () => {
                                 queryClient.invalidateQueries({ queryKey: ['notifications'] });
                               }
                               setNotifOpen(false);
-                              if (n.deepLink) navigate(n.deepLink);
+                              navigate(resolveNotificationRoute(n));
                             }}
                             style={{
                               textAlign: 'start',
