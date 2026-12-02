@@ -134,7 +134,7 @@ app.use((_req, _res, next) => {
     .then(() => next())
     .catch((error: unknown) => next(error instanceof Error ? error : new Error(String(error))));
 });
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '150mb' }));
 app.use(
   '/api',
   rateLimit({

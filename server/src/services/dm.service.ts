@@ -2,7 +2,7 @@ import { prisma } from '../config/prisma.js';
 import { dispatchNotification, emitToUser } from './realtime.service.js';
 
 export const MAX_MESSAGE_LENGTH = 2000;
-const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2MB
+const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024; // 100MB
 
 export function sanitizeMessageBody(raw: unknown): string {
   const trimmed = String(raw ?? '').trim();
@@ -31,7 +31,7 @@ export function validateAttachmentUrl(raw: unknown): string | null {
   }
   const approxBytes = Math.ceil((match[2].length * 3) / 4);
   if (approxBytes > MAX_ATTACHMENT_BYTES) {
-    throw Object.assign(new Error('Attachment exceeds 2MB size limit'), { statusCode: 400 });
+    throw Object.assign(new Error('Attachment exceeds 100MB size limit'), { statusCode: 400 });
   }
   return val;
 }

@@ -57,8 +57,8 @@ test('2. Attachment validation: allows valid mime/https and rejects oversized or
   const smallPng = `data:image/png;base64,${Buffer.from('hello').toString('base64')}`;
   assert.equal(validateAttachmentUrl(smallPng), smallPng);
   assert.throws(() => validateAttachmentUrl('data:text/html;base64,PGgxPkZhaWw8L2gxPg=='), /Unsupported attachment/i);
-  const bigBase64 = 'A'.repeat(3 * 1024 * 1024);
-  assert.throws(() => validateAttachmentUrl(`data:application/pdf;base64,${bigBase64}`), /2MB/i);
+  const bigBase64 = 'A'.repeat(136 * 1024 * 1024);
+  assert.throws(() => validateAttachmentUrl(`data:application/pdf;base64,${bigBase64}`), /100MB/i);
 });
 
 test('3. Migrated 3 real DiscussionReply messages exist in DirectMessage', async () => {

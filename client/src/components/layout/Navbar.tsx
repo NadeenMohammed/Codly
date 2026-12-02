@@ -474,10 +474,12 @@ export const Navbar: React.FC = () => {
                           <button
                             key={n.id}
                             type="button"
-                            onClick={async () => {
+                            onClick={() => {
                               if (!n.isRead) {
-                                await api.patch(`/notifications/${n.id}/read`).catch(() => {});
-                                queryClient.invalidateQueries({ queryKey: ['notifications'] });
+                                api
+                                  .patch(`/notifications/${n.id}/read`)
+                                  .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+                                  .catch(() => {});
                               }
                               setNotifOpen(false);
                               const targetRoute = resolveNotificationRoute(n);
@@ -485,10 +487,10 @@ export const Navbar: React.FC = () => {
                                 const qIdx = targetRoute.indexOf('?');
                                 const dmId = qIdx >= 0 ? new URLSearchParams(targetRoute.slice(qIdx)).get('dm') : null;
                                 if (dmId) {
-                                  await openDirectChat({ conversationId: dmId });
+                                  openDirectChat({ conversationId: dmId });
                                   return;
                                 }
-                                await openDirectChat();
+                                openDirectChat();
                                 return;
                               }
                               navigate(targetRoute);

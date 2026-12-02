@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Award,
@@ -639,6 +639,7 @@ const sampleReviews = [
 export const CourseDetailsPage: React.FC = () => {
   const { slug } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, lang, t, showToast } = usePlatform();
 
   const [couponCode, setCouponCode] = useState('');
@@ -648,6 +649,8 @@ export const CourseDetailsPage: React.FC = () => {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewRan, setPreviewRan] = useState(false);
   const [activeAnchor, setActiveAnchor] = useState<'overview' | 'curriculum' | 'instructor' | 'reviews'>('overview');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['course-details', slug],
@@ -678,6 +681,42 @@ export const CourseDetailsPage: React.FC = () => {
 
   const isPreviewOnly = Boolean(fallbackCourse && !data?.course);
   const courseKey = String(course?.slug || course?.id || '');
+  const realReviews: Record<string, any>[] = Array.isArray(data?.course?.reviews) ? data.course.reviews : [];
+
+  const reviewMutation = useMutation({
+    mutationFn: async (payload: { rating: number; comment: string }) => {
+      const res = await api.post(`/student/courses/${course.id}/reviews`, payload);
+      return res.data;
+    },
+    onSuccess: (resData) => {
+      setReviewComment('');
+      if (resData?.review) {
+        queryClient.setQueryData(['course-details', slug], (old: any) => {
+          if (!old?.course) return old;
+          const existing = Array.isArray(old.course.reviews) ? old.course.reviews : [];
+          const filtered = existing.filter((r: any) => r.userId !== resData.review.userId && r.id !== resData.review.id);
+          const nextReviews = [resData.review, ...filtered];
+          const avg = nextReviews.reduce((s: number, r: any) => s + Number(r.rating || 0), 0) / nextReviews.length;
+          return {
+            ...old,
+            course: {
+              ...old.course,
+              reviews: nextReviews,
+              rating: Number(avg.toFixed(1)),
+              reviewCount: nextReviews.length,
+            },
+          };
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ['course-details', slug] });
+      queryClient.invalidateQueries({ queryKey: ['public-courses'] });
+      queryClient.invalidateQueries({ queryKey: ['public-home'] });
+      showToast(t('Your review has been published!', 'تم نشر تقييمك بنجاح!'));
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.error || err?.response?.data?.message || t('Could not submit review', 'تعذر إرسال التقييم'));
+    },
+  });
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -1175,44 +1214,174 @@ export const CourseDetailsPage: React.FC = () => {
               </div>
 
               <div className="cd-rating-bars">
-                {[
-                  { stars: 5, pct: 82 },
-                  { stars: 4, pct: 13 },
-                  { stars: 3, pct: 4 },
-                  { stars: 2, pct: 1 },
-                  { stars: 1, pct: 0 },
-                ].map((row) => (
-                  <div key={row.stars} className="cd-bar-row">
-                    <span>{row.stars} ★</span>
-                    <div className="cd-bar-track">
-                      <div className="cd-bar-fill" style={{ width: `${row.pct}%` }} />
+                {[5, 4, 3, 2, 1].map((stars) => {
+                  const total = isPreviewOnly ? 100 : realReviews.length;
+                  const count = isPreviewOnly
+                    ? { 5: 82, 4: 13, 3: 4, 2: 1, 1: 0 }[stars] || 0
+                    : realReviews.filter((r: any) => Math.round(Number(r.rating)) === stars).length;
+                  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                  return (
+                    <div key={stars} className="cd-bar-row">
+                      <span>{stars} ★</span>
+                      <div className="cd-bar-track">
+                        <div className="cd-bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <em>{pct}%</em>
                     </div>
-                    <em>{row.pct}%</em>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
-            <div className="cd-reviews-list">
-              {sampleReviews.map((rev) => (
-                <article key={rev.id} className="cd-review-item">
-                  <div className="cd-review-top">
-                    <div className="cd-review-author">
-                      <span className="cd-review-avatar">{rev.initials}</span>
-                      <div>
-                        <strong>{rev.name}</strong>
-                        <span>{lang === 'ar' ? rev.dateAr : rev.dateEn}</span>
-                      </div>
-                    </div>
-                    <div className="cd-stars-row">
-                      {Array.from({ length: rev.rating }).map((_, idx) => (
-                        <Star key={idx} size={13} fill="#F59E0B" color="#F59E0B" />
+            {/* Add a Review Form */}
+            {!isPreviewOnly && (
+              <div
+                style={{
+                  marginTop: '1.25rem',
+                  marginBottom: '1.25rem',
+                  padding: '1rem',
+                  borderRadius: '14px',
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-alt)',
+                }}
+              >
+                <h3 style={{ margin: '0 0 0.6rem', fontSize: '1rem' }}>
+                  {t('Write a Review', 'أضف تقييمك للدورة')}
+                </h3>
+                {!user ? (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <span style={{ fontSize: '0.88rem', color: 'var(--muted)' }}>
+                      {t('Sign in as an enrolled learner to leave a review.', 'سجّل الدخول كمتعلم مسجل لإضافة تقييمك.')}
+                    </span>
+                    <Link to="/login" className="btn btn-outline lp-btn-sm">
+                      {t('Sign In', 'تسجيل الدخول')}
+                    </Link>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!reviewComment.trim() || reviewMutation.isPending) return;
+                      reviewMutation.mutate({ rating: reviewRating, comment: reviewComment.trim() });
+                    }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, marginInlineEnd: '0.35rem' }}>
+                        {t('Your Rating:', 'تقييمك:')}
+                      </span>
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          aria-label={`${star} stars`}
+                          onClick={() => setReviewRating(star)}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            cursor: 'pointer',
+                            padding: '0.15rem',
+                            display: 'inline-flex',
+                          }}
+                        >
+                          <Star
+                            size={20}
+                            fill={star <= reviewRating ? '#F59E0B' : 'none'}
+                            color={star <= reviewRating ? '#F59E0B' : '#94A3B8'}
+                          />
+                        </button>
                       ))}
                     </div>
-                  </div>
-                  <p>{lang === 'ar' ? rev.commentAr : rev.commentEn}</p>
-                </article>
-              ))}
+                    <textarea
+                      className="textarea"
+                      rows={3}
+                      maxLength={1000}
+                      required
+                      placeholder={t('Share your experience with this course...', 'شارك تجربتك مع هذه الدورة...')}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="submit"
+                        className="btn btn-primary lp-btn-sm"
+                        disabled={reviewMutation.isPending || !reviewComment.trim()}
+                      >
+                        {reviewMutation.isPending
+                          ? t('Submitting...', 'جاري الإرسال...')
+                          : t('Submit Review', 'نشر التقييم')}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            <div className="cd-reviews-list">
+              {isPreviewOnly ? (
+                sampleReviews.map((rev) => (
+                  <article key={rev.id} className="cd-review-item">
+                    <div className="cd-review-top">
+                      <div className="cd-review-author">
+                        <span className="cd-review-avatar">{rev.initials}</span>
+                        <div>
+                          <strong>{rev.name}</strong>
+                          <span>{lang === 'ar' ? rev.dateAr : rev.dateEn}</span>
+                        </div>
+                      </div>
+                      <div className="cd-stars-row">
+                        {Array.from({ length: rev.rating }).map((_, idx) => (
+                          <Star key={idx} size={13} fill="#F59E0B" color="#F59E0B" />
+                        ))}
+                      </div>
+                    </div>
+                    <p>{lang === 'ar' ? rev.commentAr : rev.commentEn}</p>
+                  </article>
+                ))
+              ) : realReviews.length === 0 ? (
+                <p style={{ color: 'var(--muted)', margin: '0.5rem 0 0', fontSize: '0.9rem' }}>
+                  {t('No reviews yet. Be the first enrolled learner to review this course!', 'لا توجد تقييمات بعد. كن أول متعلم يقيّم هذه الدورة!')}
+                </p>
+              ) : (
+                realReviews.map((rev: any) => {
+                  const reviewerName =
+                    rev.user?.profile?.displayName ||
+                    `${rev.user?.profile?.firstName || ''} ${rev.user?.profile?.lastName || ''}`.trim() ||
+                    rev.user?.email ||
+                    t('Learner', 'متعلم');
+                  const initials = reviewerName
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((p: string) => p[0] || '')
+                    .join('')
+                    .toUpperCase() || 'U';
+                  return (
+                    <article key={rev.id} className="cd-review-item">
+                      <div className="cd-review-top">
+                        <div className="cd-review-author">
+                          <span className="cd-review-avatar">{initials}</span>
+                          <div>
+                            <strong>{reviewerName}</strong>
+                            <span>
+                              {new Date(rev.createdAt).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US', {
+                                year: 'numeric',
+                                month: 'short',
+                                day: 'numeric',
+                              })}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="cd-stars-row">
+                          {Array.from({ length: Math.max(1, Math.min(5, Number(rev.rating || 5))) }).map((_, idx) => (
+                            <Star key={idx} size={13} fill="#F59E0B" color="#F59E0B" />
+                          ))}
+                        </div>
+                      </div>
+                      {rev.comment && <p>{rev.comment}</p>}
+                    </article>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

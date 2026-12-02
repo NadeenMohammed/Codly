@@ -42,7 +42,7 @@ type DmMessage = {
   sender?: {
     id: string;
     role: string;
-    profile?: { fullName?: string; avatarUrl?: string } | null;
+    profile?: { displayName?: string; fullName?: string; avatarUrl?: string | null } | null;
   };
 };
 
@@ -73,7 +73,7 @@ type DmConversation = {
   unreadCount: number;
 };
 
-const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
   'image/jpeg',
   'image/png',
@@ -244,15 +244,44 @@ export const DirectChatWidget: React.FC = () => {
       const { data } = await api.post(`/messages/conversations/${activeChatId}/messages`, payload);
       return data;
     },
-    onSuccess: () => {
+    onMutate: async (payload) => {
+      if (!activeChatId || !user) return;
+      const cid = activeChatId;
+      await queryClient.cancelQueries({ queryKey: ['dm-messages', cid] });
+      const prevMessages = queryClient.getQueryData(['dm-messages', cid]);
+      const optimisticMsg: DmMessage = {
+        id: `temp-${Date.now()}`,
+        conversationId: cid,
+        senderId: user.id,
+        body: payload.body,
+        attachmentUrl: payload.attachmentUrl ?? null,
+        readAt: null,
+        createdAt: new Date().toISOString(),
+        sender: {
+          id: user.id,
+          role: user.role,
+          profile: user.profile ? { displayName: user.profile.displayName, avatarUrl: user.profile.avatarUrl } : null,
+        },
+      };
+      queryClient.setQueryData(['dm-messages', cid], (old: any) => ({
+        ...(old || { nextCursor: null, hasMore: false }),
+        messages: [...(old?.messages || []), optimisticMsg],
+      }));
       setComposerText('');
       setAttachmentDataUrl(null);
       setAttachmentName(null);
-      if (activeChatId) emitTyping(activeChatId, false);
+      emitTyping(cid, false);
+      return { prevMessages, cid, payload };
+    },
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['dm-messages', activeChatId] });
       queryClient.invalidateQueries({ queryKey: ['dm-conversations'] });
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, ctx) => {
+      if (ctx?.prevMessages && ctx?.cid) {
+        queryClient.setQueryData(['dm-messages', ctx.cid], ctx.prevMessages);
+      }
+      if (ctx?.payload?.body) setComposerText(ctx.payload.body);
       showToast(err?.response?.data?.message || t('Failed to send message', 'فشل إرسال الرسالة'));
     },
   });
@@ -287,7 +316,7 @@ export const DirectChatWidget: React.FC = () => {
       return;
     }
     if (file.size > MAX_ATTACHMENT_BYTES) {
-      showToast(t('Attachment must be 2 MB or smaller.', 'يجب ألا يتجاوز حجم المرفق 2 ميجابايت.'));
+      showToast(t('Attachment must be 100 MB or smaller.', 'يجب ألا يتجاوز حجم المرفق 100 ميجابايت.'));
       return;
     }
     const reader = new FileReader();
@@ -1067,7 +1096,7 @@ export const DirectChatWidget: React.FC = () => {
                   />
                   <button
                     type="button"
-                    title={t('Attach JPG, PNG, WebP, or PDF (max 2MB)', 'إرفاق صورة أو PDF (بحد أقصى 2 ميجابايت)')}
+                    title={t('Attach JPG, PNG, WebP, or PDF (max 100MB)', 'إرفاق صورة أو PDF (بحد أقصى 100 ميجابايت)')}
                     onClick={() => fileInputRef.current?.click()}
                     className="btn btn-outline btn-sm"
                     style={{ padding: '0.45rem', flexShrink: 0 }}

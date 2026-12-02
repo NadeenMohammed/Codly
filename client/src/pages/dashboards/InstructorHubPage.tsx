@@ -1080,7 +1080,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                               showToast(t('Please upload a JPG, PNG, or WebP image.', 'يرجى رفع صورة بصيغة JPG أو PNG أو WebP.'));
                               return;
                             }
-                            handleFileUpload(file, 3, (dataUrl) => {
+                            handleFileUpload(file, 100, (dataUrl) => {
                               setCourseForm((prev) => ({ ...prev, thumbnailUrl: dataUrl }));
                               showToast(t('Course image uploaded!', 'تم رفع صورة الدورة!'));
                             });
@@ -1402,7 +1402,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                                   accept="video/*"
                                   style={{ display: 'none' }}
                                   onChange={(e) =>
-                                    handleFileUpload(e.target.files?.[0], 18, (dataUrl, fileName) => {
+                                    handleFileUpload(e.target.files?.[0], 100, (dataUrl, fileName) => {
                                       updateLesson(sec.id, les.id, { videoUrl: dataUrl, videoName: fileName });
                                       showToast(t(`Video "${fileName}" attached!`, `تم إرفاق الفيديو "${fileName}"!`));
                                     })
@@ -1448,7 +1448,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                           accept=".pdf,application/pdf"
                           style={{ display: 'none' }}
                           onChange={(e) =>
-                            handleFileUpload(e.target.files?.[0], 10, (dataUrl, fileName) => {
+                            handleFileUpload(e.target.files?.[0], 100, (dataUrl, fileName) => {
                               setCoursePdfs((prev) => [...prev, { id: `pdf-${Date.now()}`, title: fileName, url: dataUrl }]);
                               showToast(t(`PDF "${fileName}" added!`, `تمت إضافة ملف "${fileName}"!`));
                             })
@@ -2329,7 +2329,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                       accept=".pdf,application/pdf,video/*"
                       style={{ display: 'none' }}
                       onChange={(e) =>
-                        handleFileUpload(e.target.files?.[0], 18, (dataUrl, fileName) => {
+                        handleFileUpload(e.target.files?.[0], 100, (dataUrl, fileName) => {
                           setResourceForm((p) => ({
                             ...p,
                             title: p.title || fileName,

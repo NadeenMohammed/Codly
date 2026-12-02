@@ -3,7 +3,7 @@ import { prisma } from '../config/prisma.js';
 import { requireAuth } from '../middleware/rbac.middleware.js';
 import { issueTypedCertificate, syncCourseProgressAndCertificate } from '../services/lms.service.js';
 import { enrichCourseWithStats, getActivePromoBanner } from '../services/stats.service.js';
-import { dispatchNotification } from '../services/realtime.service.js';
+import { dispatchNotification, emitGlobal } from '../services/realtime.service.js';
 
 export const studentRouter = Router();
 studentRouter.use(requireAuth);
@@ -437,6 +437,73 @@ studentRouter.post('/promo-banners/:bannerId/dismiss', async (req, res, next) =>
       update: { dismissedAt: new Date() },
     });
     res.json({ dismissed: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+studentRouter.post('/courses/:courseId/reviews', async (req, res, next) => {
+  try {
+    const courseId = req.params.courseId.toString();
+    const userId = req.user!.id;
+    const rating = Math.round(Number(req.body.rating));
+    const comment = String(req.body.comment ?? '').trim();
+
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ error: 'Rating must be between 1 and 5 stars.' });
+    }
+    if (!comment) {
+      return res.status(400).json({ error: 'Please write a short review comment.' });
+    }
+    if (comment.length > 1000) {
+      return res.status(400).json({ error: 'Review comment cannot exceed 1000 characters.' });
+    }
+
+    const course = await prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, instructorId: true },
+    });
+    if (!course) {
+      return res.status(404).json({ error: 'Course not found' });
+    }
+
+    const isPrivileged = req.user!.role === 'ADMIN' || req.user!.role === 'SUPER_ADMIN' || course.instructorId === userId;
+    if (!isPrivileged) {
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { userId_courseId: { userId, courseId } },
+      });
+      if (!enrollment) {
+        return res.status(403).json({ error: 'Please enroll in this course before submitting a review.' });
+      }
+    }
+
+    const review = await prisma.review.upsert({
+      where: { courseId_userId: { courseId, userId } },
+      create: {
+        courseId,
+        userId,
+        rating,
+        comment: comment.replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+        isVisible: true,
+      },
+      update: {
+        rating,
+        comment: comment.replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+        isVisible: true,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            profile: { select: { firstName: true, lastName: true, displayName: true, avatarUrl: true } },
+          },
+        },
+      },
+    });
+
+    emitGlobal('catalog:updated', { courseId });
+    res.status(201).json({ review });
   } catch (err) {
     next(err);
   }
