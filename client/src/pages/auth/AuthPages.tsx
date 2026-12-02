@@ -19,6 +19,16 @@ import {
 import { api } from '../../lib/api';
 import { getDashboardPathForRole, usePlatform } from '../../context/PlatformContext';
 
+function toErrorString(err: any, fallback: string): string {
+  const raw = err?.response?.data?.error ?? err?.response?.data?.message ?? err?.message;
+  if (typeof raw === 'string' && raw.trim()) return raw;
+  if (raw && typeof raw === 'object') {
+    if (typeof raw.message === 'string' && raw.message.trim()) return raw.message;
+    if (typeof raw.code === 'string') return raw.code;
+  }
+  return fallback;
+}
+
 type LoginRoleKey = 'STUDENT' | 'INSTRUCTOR' | 'ADMIN';
 
 const QUICK_ROLES: Array<{
@@ -142,9 +152,10 @@ export const LoginPage: React.FC = () => {
         setError(t('Enter your 6-digit Two-Factor Authentication code.', 'أدخل رمز المصادقة الثنائية المكون من 6 أرقام.'));
       } else {
         setError(
-          err.response?.data?.error ||
-            err.message ||
+          toErrorString(
+            err,
             t('Invalid email or password. Please try again.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.')
+          )
         );
       }
     } finally {
@@ -295,7 +306,7 @@ export const RegisterPage: React.FC = () => {
       showToast(t('Welcome to CODLY! Account created.', 'أهلاً بك في كودلي! تم إنشاء حسابك بنجاح.'));
       navigate(redirectTarget && redirectTarget.startsWith('/') ? redirectTarget : getDashboardPathForRole(result.user.role));
     } catch (err: any) {
-      setError(err.response?.data?.error || t('Registration failed. Please check your details.', 'فشل إنشاء الحساب. يرجى مراجعة البيانات.'));
+      setError(toErrorString(err, t('Registration failed. Please check your details.', 'فشل إنشاء الحساب. يرجى مراجعة البيانات.')));
     } finally {
       setSubmitting(false);
     }
