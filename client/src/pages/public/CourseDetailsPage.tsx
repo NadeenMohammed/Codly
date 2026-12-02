@@ -1398,20 +1398,18 @@ export const CourseDetailsPage: React.FC = () => {
                 sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl) ||
                 sections[0]?.lessons?.[0] ||
                 null;
+              const openCoverPreview = () => {
+                setPreviewLesson(course.promoVideoUrl ? null : firstVideoLesson);
+                setPreviewOpen(true);
+              };
               return (
                 <div
                   className="cd-enroll-cover"
-                  onClick={() => {
-                    setPreviewLesson(firstVideoLesson);
-                    setPreviewOpen(true);
-                  }}
+                  onClick={openCoverPreview}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      setPreviewLesson(firstVideoLesson);
-                      setPreviewOpen(true);
-                    }
+                    if (e.key === 'Enter') openCoverPreview();
                   }}
                 >
                   {course.thumbnailUrl ? (
@@ -1428,7 +1426,7 @@ export const CourseDetailsPage: React.FC = () => {
                       <Play size={20} fill="currentColor" />
                     </span>
                     <span className="cd-play-label">
-                      {firstVideoLesson?.videoUrl
+                      {course.promoVideoUrl || firstVideoLesson?.videoUrl
                         ? t('Play Course Video', 'تشغيل فيديو الدورة')
                         : t('Preview this course', 'معاينة الدورة مجاناً')}
                     </span>
@@ -1483,14 +1481,14 @@ export const CourseDetailsPage: React.FC = () => {
 
               {(() => {
                 const videoLes = sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl);
-                if (!videoLes) return null;
+                if (!course.promoVideoUrl && !videoLes) return null;
                 return (
                   <button
                     type="button"
                     className="btn btn-outline cd-preview-cta"
                     style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
                     onClick={() => {
-                      setPreviewLesson(videoLes);
+                      setPreviewLesson(course.promoVideoUrl ? null : videoLes);
                       setPreviewOpen(true);
                     }}
                   >
@@ -1590,10 +1588,9 @@ export const CourseDetailsPage: React.FC = () => {
       {previewOpen && (() => {
         const activePreviewLesson =
           previewLesson ||
-          sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl) ||
-          sections[0]?.lessons?.[0] ||
+          (course.promoVideoUrl ? null : sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl) || sections[0]?.lessons?.[0]) ||
           null;
-        const videoSrc: string = activePreviewLesson?.videoUrl || '';
+        const videoSrc: string = previewLesson?.videoUrl || course.promoVideoUrl || activePreviewLesson?.videoUrl || '';
         const ytMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/.exec(videoSrc);
         return (
         <div className="cd-modal-backdrop" role="dialog" aria-modal="true" aria-label={t('Course Lesson Preview', 'معاينة درس من الدورة')} onClick={() => { setPreviewOpen(false); setPreviewLesson(null); }}>

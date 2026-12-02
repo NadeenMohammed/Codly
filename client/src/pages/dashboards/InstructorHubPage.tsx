@@ -163,6 +163,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
     price: '49',
     discountPrice: '39',
     thumbnailUrl: '',
+    promoVideoUrl: '',
   });
   const [coursePdfs, setCoursePdfs] = useState<Array<{ id: string; title: string; url: string }>>([]);
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
@@ -185,6 +186,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
       price: String(course.price ?? 0),
       discountPrice: course.discountPrice ? String(course.discountPrice) : '',
       thumbnailUrl: course.thumbnailUrl || '',
+      promoVideoUrl: course.promoVideoUrl || '',
     });
     const objEn: string[] = Array.isArray(course.objectivesEn) ? course.objectivesEn : [];
     const objAr: string[] = Array.isArray(course.objectivesAr) ? course.objectivesAr : [];
@@ -500,6 +502,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
         objectivesEn: cleanedObjectivesEn,
         objectivesAr: cleanedObjectivesAr,
         thumbnailUrl: courseForm.thumbnailUrl || undefined,
+        promoVideoUrl: courseForm.promoVideoUrl || undefined,
         coursePdfs: coursePdfs.map((p) => ({ title: p.title, url: p.url })),
         sections: cleanedSections,
       };
@@ -528,6 +531,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
         price: '49',
         discountPrice: '',
         thumbnailUrl: '',
+        promoVideoUrl: '',
       });
       setCoursePdfs([]);
       setObjectives(createInitialObjectives());
@@ -1120,6 +1124,56 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                           alt="Course preview"
                           style={{ width: '72px', height: '42px', objectFit: 'cover', borderRadius: '8px', border: '1px solid var(--border)' }}
                         />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Course Intro / Preview Video Upload */}
+                  <div style={{ marginTop: '0.85rem', padding: '0.85rem', borderRadius: '12px', border: '1px dashed var(--border)', background: 'var(--surface-2)' }}>
+                    <label className="courses-filter-label" style={{ display: 'block', marginBottom: '0.5rem' }}>
+                      {t('Course Intro / Preview Video (Plays when clicking Play on Course Page)', 'فيديو تعريفي للدورة (يعمل عند الضغط على أيقونة التشغيل في صفحة الدورة)')}
+                    </label>
+                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <label className="btn btn-outline lp-btn-sm" style={{ cursor: 'pointer' }}>
+                        <Video size={14} /> {courseForm.promoVideoUrl ? t('Intro Video Ready ✓', 'تم إرفاق الفيديو ✓') : t('Upload Intro Video', 'رفع فيديو تعريفي')}
+                        <input
+                          type="file"
+                          accept="video/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            if (window.location.hostname.endsWith('.vercel.app') && file.size > 3.2 * 1024 * 1024) {
+                              showToast(
+                                t(
+                                  'Vercel serverless limit is ~3.2MB per request. Paste a Video URL for larger HD videos.',
+                                  'حد خادم Vercel هو 3.2 ميجابايت للطلب. للفيديوهات الأكبر استخدم خانة رابط الفيديو.'
+                                )
+                              );
+                            }
+                            handleFileUpload(file, 100, (dataUrl, fileName) => {
+                              setCourseForm((prev) => ({ ...prev, promoVideoUrl: dataUrl }));
+                              showToast(t(`Intro video "${fileName}" uploaded!`, `تم رفع الفيديو التعريفي "${fileName}"!`));
+                            });
+                          }}
+                        />
+                      </label>
+                      <input
+                        className="input"
+                        style={{ flex: '1 1 220px' }}
+                        placeholder={t('Or paste MP4 / YouTube video URL (https://...)', 'أو الصق رابط الفيديو MP4 أو YouTube (https://...)')}
+                        value={courseForm.promoVideoUrl?.startsWith('data:') ? '' : courseForm.promoVideoUrl}
+                        onChange={(e) => setCourseForm({ ...courseForm, promoVideoUrl: e.target.value })}
+                      />
+                      {courseForm.promoVideoUrl && (
+                        <button
+                          type="button"
+                          className="btn btn-outline lp-btn-sm"
+                          onClick={() => setCourseForm((prev) => ({ ...prev, promoVideoUrl: '' }))}
+                        >
+                          {t('Remove', 'إزالة')}
+                        </button>
                       )}
                     </div>
                   </div>
