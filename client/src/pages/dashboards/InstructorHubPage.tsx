@@ -552,10 +552,18 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
         showToast(msg);
         return;
       }
-      const msg =
-        err?.response?.data?.error ||
-        err?.message ||
-        t('Could not save course. Please check all required fields.', 'تعذر حفظ الدورة. يرجى التأكد من جميع الحقول المطلوبة.');
+      const isPayloadTooLarge =
+        err?.response?.status === 413 ||
+        String(err?.message || '').includes('413') ||
+        String(err?.response?.data || '').toLowerCase().includes('entity too large');
+      const msg = isPayloadTooLarge
+        ? t(
+            'Upload exceeds Vercel 4.5MB serverless request limit. For larger videos, paste a Video URL (MP4 / YouTube) next to Upload Video.',
+            'حجم الملف يتجاوز حد Vercel (4.5 ميجابايت للطلب الواحد). للفيديوهات الكبيرة، الصق رابط الفيديو (MP4 أو YouTube) بجانب زر الرفع.'
+          )
+        : err?.response?.data?.error ||
+          err?.message ||
+          t('Could not save course. Please check all required fields.', 'تعذر حفظ الدورة. يرجى التأكد من جميع الحقول المطلوبة.');
       setFormError(msg);
       showToast(msg);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1406,18 +1414,39 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                                 />
                                 <span>{t('Free', 'معاينة')}</span>
                               </label>
+                              <input
+                                className="input"
+                                style={{ minWidth: '140px', maxWidth: '210px', fontSize: '0.78rem', padding: '0.35rem 0.55rem' }}
+                                placeholder={t('Video URL (MP4 / YouTube)', 'رابط الفيديو (اختياري)')}
+                                value={les.videoUrl?.startsWith('data:') ? '' : les.videoUrl || ''}
+                                onChange={(e) => updateLesson(sec.id, les.id, { videoUrl: e.target.value })}
+                              />
                               <label className="btn btn-outline lp-btn-sm" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} title={t('Upload Video for this lesson', 'رفع فيديو لهذا الدرس')}>
                                 <Video size={13} /> {les.videoUrl ? t('Video Ready ✓', 'تم الرفع ✓') : t('Upload Video', 'رفع فيديو')}
                                 <input
                                   type="file"
                                   accept="video/*"
                                   style={{ display: 'none' }}
-                                  onChange={(e) =>
-                                    handleFileUpload(e.target.files?.[0], 100, (dataUrl, fileName) => {
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (
+                                      file &&
+                                      window.location.hostname.endsWith('.vercel.app') &&
+                                      file.size > 3.2 * 1024 * 1024
+                                    ) {
+                                      showToast(
+                                        t(
+                                          'Vercel serverless limit is ~3.2MB per request. Paste a Video URL for larger HD videos.',
+                                          'حد خادم Vercel هو 3.2 ميجابايت للطلب. للفيديوهات الأكبر استخدم خانة رابط الفيديو.'
+                                        )
+                                      );
+                                    }
+                                    handleFileUpload(file, 100, (dataUrl, fileName) => {
                                       updateLesson(sec.id, les.id, { videoUrl: dataUrl, videoName: fileName });
                                       showToast(t(`Video "${fileName}" attached!`, `تم إرفاق الفيديو "${fileName}"!`));
-                                    })
-                                  }
+                                    });
+                                  }}
                                 />
                               </label>
                               <button

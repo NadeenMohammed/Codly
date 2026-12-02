@@ -173,6 +173,7 @@ publicRouter.get('/courses/:slug', async (req, res, next) => {
                 type: true,
                 durationSeconds: true,
                 isFreePreview: true,
+                videoUrl: true,
                 position: true,
               },
             },
@@ -187,7 +188,15 @@ publicRouter.get('/courses/:slug', async (req, res, next) => {
       },
     });
     if (!course) return res.status(404).json({ error: 'Course not found' });
-    res.json({ course: enrichCourseWithStats(course) });
+    // Expose videoUrl only on free-preview lessons (or the first lesson) on the public page
+    const safeSections = course.sections.map((sec, sIdx) => ({
+      ...sec,
+      lessons: sec.lessons.map((les, lIdx) => ({
+        ...les,
+        videoUrl: les.isFreePreview || (sIdx === 0 && lIdx === 0) ? les.videoUrl : null,
+      })),
+    }));
+    res.json({ course: enrichCourseWithStats({ ...course, sections: safeSections }) });
   } catch (err) {
     next(err);
   }

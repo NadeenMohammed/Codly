@@ -647,6 +647,7 @@ export const CourseDetailsPage: React.FC = () => {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
   const [wishlisted, setWishlisted] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewLesson, setPreviewLesson] = useState<Record<string, any> | null>(null);
   const [previewRan, setPreviewRan] = useState(false);
   const [activeAnchor, setActiveAnchor] = useState<'overview' | 'curriculum' | 'instructor' | 'reviews'>('overview');
   const [reviewRating, setReviewRating] = useState(5);
@@ -1154,9 +1155,12 @@ export const CourseDetailsPage: React.FC = () => {
                                   <button
                                     type="button"
                                     className="cd-preview-pill"
-                                    onClick={() => setPreviewOpen(true)}
+                                    onClick={() => {
+                                      setPreviewLesson(les);
+                                      setPreviewOpen(true);
+                                    }}
                                   >
-                                    {t('Preview', 'معاينة')}
+                                    {les.videoUrl ? t('Watch Video', 'مشاهدة الفيديو') : t('Preview', 'معاينة')}
                                   </button>
                                 )}
                                 <span className="cd-lesson-type">{les.type}</span>
@@ -1531,25 +1535,53 @@ export const CourseDetailsPage: React.FC = () => {
       </section>
 
       {/* 4. Interactive Free Lesson Preview Modal */}
-      {previewOpen && (
-        <div className="cd-modal-backdrop" role="dialog" aria-modal="true" aria-label={t('Course Lesson Preview', 'معاينة درس من الدورة')} onClick={() => setPreviewOpen(false)}>
+      {previewOpen && (() => {
+        const activePreviewLesson =
+          previewLesson ||
+          sections.flatMap((s: any) => s.lessons || []).find((l: any) => l.videoUrl) ||
+          sections[0]?.lessons?.[0] ||
+          null;
+        const videoSrc: string = activePreviewLesson?.videoUrl || '';
+        const ytMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/.exec(videoSrc);
+        return (
+        <div className="cd-modal-backdrop" role="dialog" aria-modal="true" aria-label={t('Course Lesson Preview', 'معاينة درس من الدورة')} onClick={() => { setPreviewOpen(false); setPreviewLesson(null); }}>
           <div className="cd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="cd-modal-head">
               <div>
                 <span className="badge badge-mint">{t('FREE LESSON PREVIEW', 'معاينة مجانية للدرس')}</span>
                 <h3>{title}</h3>
               </div>
-              <button type="button" className="cd-modal-close" onClick={() => setPreviewOpen(false)} aria-label={t('Close preview', 'إغلاق المعاينة')}>
+              <button type="button" className="cd-modal-close" onClick={() => { setPreviewOpen(false); setPreviewLesson(null); }} aria-label={t('Close preview', 'إغلاق المعاينة')}>
                 <X size={18} />
               </button>
             </div>
 
             <div className="cd-modal-body">
               <p className="cd-modal-desc">
-                {sections[0]?.lessons?.[0]
-                  ? `${t('Lesson 1:', 'الدرس الأول:')} ${lang === 'ar' ? sections[0].lessons[0].titleAr : sections[0].lessons[0].titleEn}`
+                {activePreviewLesson
+                  ? `${t('Lesson:', 'الدرس:')} ${lang === 'ar' ? activePreviewLesson.titleAr || activePreviewLesson.titleEn : activePreviewLesson.titleEn || activePreviewLesson.titleAr}`
                   : subtitle}
               </p>
+
+              {videoSrc && (
+                <div style={{ marginBottom: '1rem', borderRadius: '12px', overflow: 'hidden', background: '#050814' }}>
+                  {ytMatch ? (
+                    <iframe
+                      title={activePreviewLesson?.titleEn || 'Course Preview Video'}
+                      src={`https://www.youtube.com/embed/${ytMatch[1]}`}
+                      style={{ width: '100%', height: '320px', border: 'none', display: 'block' }}
+                      allowFullScreen
+                    />
+                  ) : (
+                    <video
+                      controls
+                      controlsList="nodownload"
+                      style={{ width: '100%', maxHeight: '340px', display: 'block' }}
+                      src={videoSrc}
+                    />
+                  )}
+                </div>
+              )}
 
               <div className="cd-modal-lab">
                 <div className="cd-modal-lab-bar">
@@ -1569,16 +1601,17 @@ export const CourseDetailsPage: React.FC = () => {
             </div>
 
             <div className="cd-modal-foot">
-              <Link to="/courses" className="btn btn-outline" onClick={() => setPreviewOpen(false)}>
+              <Link to="/courses" className="btn btn-outline" onClick={() => { setPreviewOpen(false); setPreviewLesson(null); }}>
                 {t('Explore More Courses', 'استكشف المزيد من الدورات')}
               </Link>
-              <button type="button" className="btn btn-primary" onClick={() => setPreviewOpen(false)}>
+              <button type="button" className="btn btn-primary" onClick={() => { setPreviewOpen(false); setPreviewLesson(null); }}>
                 {t('Done Previewing', 'إغلاق المعاينة')}
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

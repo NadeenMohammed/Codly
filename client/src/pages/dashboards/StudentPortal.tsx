@@ -1355,16 +1355,27 @@ export const CoursePlayerPage: React.FC = () => {
                       </span>
                     </div>
                   </div>
-                  {activeLesson.videoUrl ? (
+                  {activeLesson.videoUrl ? (() => {
+                    const ytMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/.exec(String(activeLesson.videoUrl));
+                    return (
                     <div style={{ position: 'relative', borderRadius: '12px', overflow: 'hidden', background: '#050814' }}>
-                      <video
-                        controls
-                        controlsList="nodownload noplaybackrate"
-                        disablePictureInPicture
-                        onContextMenu={(e) => e.preventDefault()}
-                        style={{ width: '100%', maxHeight: '380px', display: 'block' }}
-                        src={activeLesson.videoUrl}
-                      />
+                      {ytMatch ? (
+                        <iframe
+                          title={activeLesson.titleEn || 'Lesson Video'}
+                          src={`https://www.youtube.com/embed/${ytMatch[1]}`}
+                          style={{ width: '100%', height: '380px', border: 'none', display: 'block' }}
+                          allowFullScreen
+                        />
+                      ) : (
+                        <video
+                          controls
+                          controlsList="nodownload noplaybackrate"
+                          disablePictureInPicture
+                          onContextMenu={(e) => e.preventDefault()}
+                          style={{ width: '100%', maxHeight: '380px', display: 'block' }}
+                          src={activeLesson.videoUrl}
+                        />
+                      )}
                       <div
                         style={{
                           position: 'absolute',
@@ -1380,7 +1391,8 @@ export const CoursePlayerPage: React.FC = () => {
                         {user?.email || 'CODLY PROTECTED'}
                       </div>
                     </div>
-                  ) : null}
+                    );
+                  })() : null}
                   <p style={{ lineHeight: 1.75, color: '#E2E8F8', margin: activeLesson.videoUrl ? '0.9rem 0 0' : 0 }}>
                     {activeLesson.contentMarkdown ||
                       t(
