@@ -447,6 +447,15 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
         };
       }
 
+      if (!courseForm.titleEn.trim()) {
+        throw {
+          response: {
+            status: 400,
+            data: { error: t('Please enter the English course title.', 'يرجى إدخال عنوان الدورة بالإنجليزية.') },
+          },
+        };
+      }
+
       const cleanedObjectivesEn = objectives.map((o) => o.en.trim()).filter(Boolean);
       const cleanedObjectivesAr = objectives
         .map((o) => o.ar.trim() || o.en.trim())
@@ -545,9 +554,11 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
       }
       const msg =
         err?.response?.data?.error ||
+        err?.message ||
         t('Could not save course. Please check all required fields.', 'تعذر حفظ الدورة. يرجى التأكد من جميع الحقول المطلوبة.');
       setFormError(msg);
       showToast(msg);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
   });
 
@@ -958,6 +969,7 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
             <div className="inst-create-layout">
               {/* Left Column: Form */}
               <form
+                noValidate
                 onSubmit={(e) => {
                   e.preventDefault();
                   createCourseMutation.mutate();
@@ -1180,9 +1192,8 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                             id="course-price"
                             className="input"
                             type="number"
-                            min="1"
-                            step="1"
-                            required
+                            min="0"
+                            step="any"
                             value={courseForm.price}
                             onChange={(e) => setCourseForm({ ...courseForm, price: e.target.value })}
                           />
@@ -1490,12 +1501,21 @@ export const InstructorHubPage: React.FC<{ initialSection?: string }> = ({ initi
                     </div>
                   </div>
                   <div className="inst-submit-actions">
-                    <button type="button" className="btn btn-outline" onClick={() => setSection('courses')}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => {
+                        setEditingCourseId(null);
+                        setSection('courses');
+                      }}
+                    >
                       {t('Cancel', 'إلغاء')}
                     </button>
                     <button type="submit" className="btn btn-primary" disabled={createCourseMutation.isPending}>
                       {createCourseMutation.isPending
                         ? t('Saving course...', 'جاري حفظ الدورة...')
+                        : editingCourseId
+                        ? t('Save Changes', 'حفظ التعديلات')
                         : t('Save & Submit for Approval', 'حفظ وإرسال لموافقة الإدارة')}
                     </button>
                   </div>
