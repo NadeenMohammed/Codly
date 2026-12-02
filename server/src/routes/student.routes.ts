@@ -157,6 +157,7 @@ studentRouter.get('/learn/:slug', async (req, res, next) => {
     const course = await prisma.course.findUnique({
       where: { slug: req.params.slug },
       include: {
+        category: true,
         instructor: { include: { profile: true } },
         sections: {
           orderBy: { position: 'asc' },

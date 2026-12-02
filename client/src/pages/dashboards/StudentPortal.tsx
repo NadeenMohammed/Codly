@@ -1336,20 +1336,22 @@ export const CoursePlayerPage: React.FC = () => {
                 </div>
               )}
 
-              {activeLesson.type !== 'CODING' && (
+              {(activeLesson.videoUrl || activeLesson.type !== 'CODING') && (
                 <>
-                  <div className="card-featured-dark" style={{ padding: '1.5rem', position: 'relative', overflow: 'hidden' }} onContextMenu={(e) => e.preventDefault()}>
+                  <div className="card-featured-dark" style={{ padding: '1.5rem', position: 'relative', overflow: 'hidden', marginTop: activeLesson.type === 'CODING' ? '1rem' : 0 }} onContextMenu={(e) => e.preventDefault()}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                     <span className="badge badge-mint">{activeLesson.type} LESSON</span>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline lp-btn-sm"
-                        style={{ color: '#25D9C3', borderColor: 'rgba(37,217,195,0.4)' }}
-                        onClick={() => setShowPlayground((s) => !s)}
-                      >
-                        <Terminal size={13} /> {showPlayground ? t('Hide Code Window', 'إخفاء نافذة الكود') : t('Try Code Window', 'تجربة الكود هنا')}
-                      </button>
+                      {activeLesson.type !== 'CODING' && (
+                        <button
+                          type="button"
+                          className="btn btn-outline lp-btn-sm"
+                          style={{ color: '#25D9C3', borderColor: 'rgba(37,217,195,0.4)' }}
+                          onClick={() => setShowPlayground((s) => !s)}
+                        >
+                          <Terminal size={13} /> {showPlayground ? t('Hide Code Window', 'إخفاء نافذة الكود') : t('Try Code Window', 'تجربة الكود هنا')}
+                        </button>
+                      )}
                       <span className="badge badge-purple" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                         <ShieldCheck size={13} /> {t('Download-Protected Stream', 'بث محمي ضد التحميل')}
                       </span>
@@ -1392,8 +1394,28 @@ export const CoursePlayerPage: React.FC = () => {
                       </div>
                     </div>
                     );
-                  })() : null}
-                  <p style={{ lineHeight: 1.75, color: '#E2E8F8', margin: activeLesson.videoUrl ? '0.9rem 0 0' : 0 }}>
+                  })() : activeLesson.type === 'VIDEO' ? (
+                    <div
+                      style={{
+                        borderRadius: '12px',
+                        padding: '2.25rem 1.25rem',
+                        background: '#050814',
+                        border: '1px dashed rgba(148,163,184,0.35)',
+                        textAlign: 'center',
+                        color: '#CBD5E1',
+                        marginBottom: '0.5rem',
+                      }}
+                    >
+                      <Video size={28} style={{ color: '#25D9C3', marginBottom: '0.5rem' }} />
+                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                        {t('No video uploaded for this lesson yet', 'لم يتم رفع فيديو لهذا الدرس بعد')}
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginTop: '0.25rem' }}>
+                        {t('Check other lessons in the Curriculum or ask your instructor.', 'تحقق من الدروس الأخرى في المنهج أو تواصل مع المدرس.')}
+                      </div>
+                    </div>
+                  ) : null}
+                  <p style={{ lineHeight: 1.75, color: '#E2E8F8', margin: activeLesson.videoUrl || activeLesson.type === 'VIDEO' ? '0.9rem 0 0' : 0 }}>
                     {activeLesson.contentMarkdown ||
                       t(
                         'Interactive lesson stream active. Review the concepts and mark complete to sync your progress.',
@@ -1462,6 +1484,87 @@ export const CoursePlayerPage: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Full Course Overview, Objectives & Study Materials */}
+          {course && (() => {
+            const objList: string[] =
+              lang === 'ar'
+                ? Array.isArray(course.objectivesAr) && course.objectivesAr.length > 0
+                  ? course.objectivesAr
+                  : course.objectivesEn || []
+                : course.objectivesEn || [];
+            const allResources = allLessons.flatMap((l: any) => l.resources || []);
+            const instName =
+              course.instructor?.profile?.displayName ||
+              `${course.instructor?.profile?.firstName || ''} ${course.instructor?.profile?.lastName || ''}`.trim() ||
+              course.instructor?.email;
+            return (
+              <div className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem' }}>
+                  <h3 style={{ margin: 0 }}>{t('Course Overview & Materials', 'تفاصيل الدورة والمواد التعليمية')}</h3>
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    {course.category && (
+                      <span className="badge badge-purple">
+                        {lang === 'ar' ? course.category.nameAr : course.category.nameEn}
+                      </span>
+                    )}
+                    {course.level && <span className="badge badge-cyan">{course.level}</span>}
+                  </div>
+                </div>
+                {(course.subtitleEn || course.subtitleAr) && (
+                  <p style={{ fontWeight: 600, margin: '0 0 0.45rem' }}>
+                    {lang === 'ar' ? course.subtitleAr || course.subtitleEn : course.subtitleEn || course.subtitleAr}
+                  </p>
+                )}
+                {(course.descriptionEn || course.descriptionAr) && (
+                  <p style={{ color: 'var(--muted)', fontSize: '0.9rem', lineHeight: 1.65, margin: '0 0 0.85rem' }}>
+                    {lang === 'ar' ? course.descriptionAr || course.descriptionEn : course.descriptionEn || course.descriptionAr}
+                  </p>
+                )}
+                {instName && (
+                  <div style={{ fontSize: '0.84rem', color: 'var(--muted)', marginBottom: '0.85rem' }}>
+                    <strong>{t('Instructor:', 'المدرب:')}</strong> {instName}
+                  </div>
+                )}
+                {objList.length > 0 && (
+                  <div style={{ marginBottom: allResources.length > 0 ? '0.9rem' : 0 }}>
+                    <strong style={{ display: 'block', fontSize: '0.88rem', marginBottom: '0.45rem' }}>
+                      {t('What you will learn', 'ماذا ستتعلم في هذه الدورة')}
+                    </strong>
+                    <div className="grid-2" style={{ gap: '0.4rem 1rem' }}>
+                      {objList.map((obj, i) => (
+                        <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.4rem', fontSize: '0.84rem' }}>
+                          <CheckCircle2 size={14} color="#25D9C3" style={{ flexShrink: 0, marginTop: '0.18rem' }} />
+                          <span>{obj}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {allResources.length > 0 && (
+                  <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
+                    <strong style={{ display: 'block', fontSize: '0.88rem', marginBottom: '0.5rem' }}>
+                      {t('All Course PDFs & Resources', 'جميع ملفات PDF ومصادر الدورة')}
+                    </strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      {allResources.map((res: any) => (
+                        <a
+                          key={res.id}
+                          href={res.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-outline lp-btn-sm"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                        >
+                          <Download size={13} /> {res.title}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="grid-2">
             <div className="card">
