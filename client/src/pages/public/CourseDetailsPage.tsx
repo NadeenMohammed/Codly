@@ -1632,21 +1632,23 @@ export const CourseDetailsPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="cd-modal-lab">
-                <div className="cd-modal-lab-bar">
-                  <span>● CODLY LAB SANDBOX</span>
-                  <button type="button" className="home-v2-lab-run" onClick={() => setPreviewRan(true)}>
-                    <Play size={12} fill="currentColor" /> {t('Run Preview', 'تشغيل المعاينة')}
-                  </button>
+              {!videoSrc && (
+                <div className="cd-modal-lab">
+                  <div className="cd-modal-lab-bar">
+                    <span>● CODLY LAB SANDBOX</span>
+                    <button type="button" className="home-v2-lab-run" onClick={() => setPreviewRan(true)}>
+                      <Play size={12} fill="currentColor" /> {t('Run Preview', 'تشغيل المعاينة')}
+                    </button>
+                  </div>
+                  <pre>
+                    <code>{fallbackContent?.previewCode || `console.log("Welcome to ${course.titleEn} on CODLY!");`}</code>
+                  </pre>
+                  <div className={`home-v2-lab-console${previewRan ? ' is-fresh' : ''}`}>
+                    <span className="home-v2-console-label">{t('OUTPUT', 'النتيجة')}</span>
+                    <code>{fallbackContent?.previewOutput || '✓ Ready to start learning on CODLY'}</code>
+                  </div>
                 </div>
-                <pre>
-                  <code>{fallbackContent?.previewCode || `console.log("Welcome to ${course.titleEn} on CODLY!");`}</code>
-                </pre>
-                <div className={`home-v2-lab-console${previewRan ? ' is-fresh' : ''}`}>
-                  <span className="home-v2-console-label">{t('OUTPUT', 'النتيجة')}</span>
-                  <code>{fallbackContent?.previewOutput || '✓ Ready to start learning on CODLY'}</code>
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="cd-modal-foot">

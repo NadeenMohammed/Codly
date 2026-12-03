@@ -902,12 +902,12 @@ print("Pipeline ready -> Validation Accuracy: 94.8%")`,
         <div className="courses-container">
           <div className="home-v2-section-head">
             <div>
-              <span className="home-v2-eyebrow">{t('LEARN FROM PRACTITIONERS', 'تعلّم من خبراء المجال')}</span>
-              <h2>{t('Meet Your CODLY Mentors & Instructors', 'تعرّف على مدربي ومرشدي كودلي')}</h2>
+              <span className="home-v2-eyebrow">{t('OUR INSTRUCTORS', 'مدربونا المعتمدون')}</span>
+              <h2>{t('Our Instructors & Mentors', 'نخبة المدربين والمحاضرين')}</h2>
               <p>
                 {t(
-                  'Industry engineers, researchers, and youth educators committed to reviewing your code and guiding your growth.',
-                  'مهندسون وباحثون ومعلّمون متخصصون يرافقونك بمراجعة أكوادك وتوجيه تطورك خطوة بخطوة.'
+                  'Industry engineers, researchers, and educators sharing real-world projects and mentoring every learner.',
+                  'مهندسون وباحثون ومعلّمون متخصصون يشاركون مشاريع عملية حقيقية ويرافقون تطورك خطوة بخطوة.'
                 )}
               </p>
             </div>
@@ -917,29 +917,104 @@ print("Pipeline ready -> Validation Accuracy: 94.8%")`,
           </div>
 
           <div className="home-v2-instructors-grid">
-            {instructors.map((inst) => (
-              <article key={inst.name} className="home-v2-instructor-card">
-                <div className="home-v2-instructor-head">
-                  <div className="home-v2-instructor-avatar" style={{ background: inst.gradient }}>
-                    {inst.initials}
+            {(() => {
+              const gradients = [
+                'linear-gradient(135deg, #4F46E5, #7657FF)',
+                'linear-gradient(135deg, #0EA5E9, #25D9C3)',
+                'linear-gradient(135deg, #7C3AED, #EC4899)',
+                'linear-gradient(135deg, #10B981, #059669)',
+              ];
+              const liveInstructors: Record<string, any>[] = Array.isArray(data?.instructors)
+                ? data.instructors
+                : [];
+              const displayList =
+                liveInstructors.length > 0
+                  ? liveInstructors.map((inst, idx) => {
+                      const fullName =
+                        inst.profile?.displayName ||
+                        `${inst.profile?.firstName || ''} ${inst.profile?.lastName || ''}`.trim() ||
+                        inst.email;
+                      const initials = fullName
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p: string) => p[0] || '')
+                        .join('')
+                        .toUpperCase() || 'IN';
+                      const headline =
+                        inst.instructorProfile?.headline ||
+                        inst.profile?.occupation ||
+                        t('Certified CODLY Instructor', 'مدرب معتمد في كودلي');
+                      const bio =
+                        inst.profile?.bio ||
+                        t(
+                          'Sharing hands-on engineering workflows, code reviews, and career-ready projects on CODLY.',
+                          'يقدّم مسارات تطبيقية ومراجعات عملية للأكواد ومشاريع جاهزة لسوق العمل على منصة كودلي.'
+                        );
+                      const courseCount = inst.stats?.publishedCourses ?? inst._count?.coursesCreated ?? 0;
+                      const learnersCount = inst.stats?.totalLearners ?? 0;
+                      const avgRating = inst.stats?.avgRating;
+                      return {
+                        id: inst.id,
+                        initials,
+                        avatarUrl: inst.profile?.avatarUrl || null,
+                        gradient: gradients[idx % gradients.length],
+                        name: fullName,
+                        role: headline,
+                        specialty:
+                          courseCount > 0
+                            ? `${courseCount} ${t(courseCount === 1 ? 'Course' : 'Courses', 'دورات')}`
+                            : t('New Instructor', 'مدرب جديد'),
+                        bio,
+                        learnersLabel: `${learnersCount} ${t('learners', 'متعلم')}`,
+                        ratingLabel: avgRating ? Number(avgRating).toFixed(1) : t('New', 'جديد'),
+                      };
+                    })
+                  : instructors.map((inst, idx) => ({
+                      id: `fallback-${idx}`,
+                      initials: inst.initials,
+                      avatarUrl: null,
+                      gradient: inst.gradient,
+                      name: inst.name,
+                      role: lang === 'ar' ? inst.roleAr : inst.roleEn,
+                      specialty: lang === 'ar' ? inst.specialtyAr : inst.specialtyEn,
+                      bio: lang === 'ar' ? inst.bioAr : inst.bioEn,
+                      learnersLabel: `${inst.students} ${t('learners', 'متعلم')}`,
+                      ratingLabel: inst.rating,
+                    }));
+
+              return displayList.map((inst) => (
+                <article key={inst.id} className="home-v2-instructor-card">
+                  <div className="home-v2-instructor-head">
+                    {inst.avatarUrl ? (
+                      <img
+                        src={inst.avatarUrl}
+                        alt={inst.name}
+                        className="home-v2-instructor-avatar"
+                        style={{ objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div className="home-v2-instructor-avatar" style={{ background: inst.gradient }}>
+                        {inst.initials}
+                      </div>
+                    )}
+                    <div>
+                      <h3>{inst.name}</h3>
+                      <span className="home-v2-instructor-role">{inst.role}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h3>{inst.name}</h3>
-                    <span className="home-v2-instructor-role">{lang === 'ar' ? inst.roleAr : inst.roleEn}</span>
+                  <span className="home-v2-instructor-chip">{inst.specialty}</span>
+                  <p>{inst.bio}</p>
+                  <div className="home-v2-instructor-stats">
+                    <span>
+                      <Users size={13} /> {inst.learnersLabel}
+                    </span>
+                    <span>
+                      <Star size={13} fill="#F59E0B" color="#F59E0B" /> {inst.ratingLabel}
+                    </span>
                   </div>
-                </div>
-                <span className="home-v2-instructor-chip">{lang === 'ar' ? inst.specialtyAr : inst.specialtyEn}</span>
-                <p>{lang === 'ar' ? inst.bioAr : inst.bioEn}</p>
-                <div className="home-v2-instructor-stats">
-                  <span>
-                    <Users size={13} /> {inst.students} {t('learners', 'متعلم')}
-                  </span>
-                  <span>
-                    <Star size={13} fill="#F59E0B" color="#F59E0B" /> {inst.rating}
-                  </span>
-                </div>
-              </article>
-            ))}
+                </article>
+              ));
+            })()}
           </div>
         </div>
       </section>

@@ -55,8 +55,12 @@ publicRouter.get('/home', async (_req, res, next) => {
         }),
         prisma.user.findMany({
           where: { role: 'INSTRUCTOR', status: 'ACTIVE', approvalStatus: 'APPROVED' },
-          take: 8,
-          include: {
+          orderBy: { createdAt: 'desc' },
+          take: 24,
+          select: {
+            id: true,
+            email: true,
+            createdAt: true,
             profile: true,
             instructorProfile: true,
             coursesCreated: {
